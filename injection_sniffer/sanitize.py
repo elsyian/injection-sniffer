@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .detectors.links import templated_params
 from .htmlparse import parse_html
-from .loaders import decode_bytes, detect_kind
+from .loaders import decode_bytes, detect_kind, read_limited
 from .rules import is_instruction_like
 from .textutils import (
     BIDI_CONTROLS,
@@ -102,19 +102,46 @@ def sanitize_email(data: bytes) -> bytes:
     return msg.as_bytes()
 
 
+class SanitizeError(ValueError):
+    """Raised when a sanitised copy cannot be written safely."""
+
+
+def sanitize_target(path: Path, out_dir: Path, root: Path | None = None) -> Path:
+    """Return where the sanitised copy of ``path`` goes, refusing unsafe destinations.
+
+    The destination must resolve to somewhere inside ``out_dir`` (no ``..``
+    tricks, no symlinked directories leading elsewhere), must not itself be a
+    symbolic link, and must not be the input file: running with the output
+    directory equal to the input directory would otherwise overwrite the
+    originals.
+    """
+    rel = path.relative_to(root) if root is not None and root in path.parents else Path(path.name)
+    target = out_dir / rel
+    base = out_dir.resolve()
+    resolved = target.resolve()
+    if resolved != base and base not in resolved.parents:
+        raise SanitizeError(f"refusing to write outside {out_dir}: {target}")
+    if target.is_symlink():
+        raise SanitizeError(f"refusing to write through a symbolic link: {target}")
+    if target.exists() and target.samefile(path):
+        raise SanitizeError(f"refusing to overwrite the input file: {target}")
+    return target
+
+
 def sanitize_file(path: Path, out_dir: Path, root: Path | None = None) -> Path:
     """Write a sanitised copy of ``path`` into ``out_dir`` and return its path.
 
     If ``root`` is given the file's path relative to it is preserved, so
     scanning a directory tree produces a mirrored tree of clean files.
+    Raises :class:`SanitizeError` for unsafe destinations (see
+    :func:`sanitize_target`).
     """
-    rel = path.relative_to(root) if root is not None and root in path.parents else Path(path.name)
-    target = out_dir / rel
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target = sanitize_target(path, out_dir, root)
     kind = detect_kind(path)
-    data = path.read_bytes()
-    if kind == "email":
-        target.write_bytes(sanitize_email(data))
-    else:
-        target.write_text(sanitize_text(decode_bytes(data), kind), encoding="utf-8", newline="")
+    data = read_limited(path)
+    cleaned = sanitize_email(data) if kind == "email" else sanitize_text(decode_bytes(data), kind).encode("utf-8")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Re-check after creating directories, in case a parent was swapped for a link.
+    target = sanitize_target(path, out_dir, root)
+    target.write_bytes(cleaned)
     return target

@@ -48,7 +48,10 @@ def scan_file(path: str | Path, detectors: Sequence[Detector] | None = None) -> 
         document = load_file(p)
     except (OSError, ValueError) as exc:
         return ScanResult(str(p), 0, Verdict.CLEAN, [], error=str(exc))
-    return scan_document(document, detectors)
+    try:
+        return scan_document(document, detectors)
+    except Exception as exc:  # fail closed: one odd file must not abort a whole run
+        return ScanResult(str(p), 0, Verdict.CLEAN, [], error=f"internal error while scanning: {exc!r}")
 
 
 def scan_paths(paths: list[Path], all_files: bool = False) -> list[ScanResult]:

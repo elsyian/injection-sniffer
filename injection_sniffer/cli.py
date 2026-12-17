@@ -13,8 +13,9 @@ from .detectors import default_detectors
 from .loaders import SUPPORTED_EXTENSIONS, iter_files
 from .models import ScanResult, Severity, Verdict
 from .report import render_json, render_terminal
-from .sanitize import sanitize_file
+from .sanitize import SanitizeError, sanitize_file, sanitize_target
 from .scanner import scan_file
+from .textutils import escape_controls
 
 EXIT_OK, EXIT_FINDINGS, EXIT_ERROR = 0, 1, 2
 FAIL_LEVELS = {
@@ -96,15 +97,28 @@ def main(argv: list[str] | None = None) -> int:
     files = list(iter_files(args.paths, all_files=args.all_files))
     results: list[ScanResult] = [scan_file(f) for f in files]
 
+    sanitize_failed = False
     if args.sanitize:
         out_dir: Path = args.sanitize
+        written_targets: set[Path] = set()
         for path, result in zip(files, results, strict=True):
             if result.error:
                 continue
             root = next((p for p in args.paths if p.is_dir() and p in path.parents), None)
-            written = sanitize_file(path, out_dir, root)
-            if not args.json:
-                print(f"sanitized -> {written}", file=sys.stderr)
+            try:
+                target = sanitize_target(path, out_dir, root)
+                if target.resolve() in written_targets:
+                    raise SanitizeError(f"two inputs map to the same output file: {target}")
+                written = sanitize_file(path, out_dir, root)
+            except (OSError, SanitizeError) as exc:
+                sanitize_failed = True
+                print(
+                    f"injection-sniffer: cannot sanitise {escape_controls(str(path))}: {escape_controls(str(exc))}",
+                    file=sys.stderr,
+                )
+                continue
+            written_targets.add(written.resolve())
+            print(f"sanitized -> {escape_controls(str(written))}", file=sys.stderr)
 
     if args.json:
         render_json(results)
@@ -113,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             results, colour=args.colour, min_severity=Severity.from_label(args.min_severity), quiet=args.quiet
         )
 
-    if any(r.error for r in results):
+    if sanitize_failed or any(r.error for r in results):
         return EXIT_ERROR
     fail = FAIL_LEVELS[args.fail_on]
     return EXIT_FINDINGS if any(r.verdict in fail for r in results) else EXIT_OK
