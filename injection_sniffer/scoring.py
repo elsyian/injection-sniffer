@@ -12,7 +12,7 @@ single HIGH (0.40) is "suspicious"; two HIGHs (64) cross the line.
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from .models import Finding, Verdict
 
@@ -24,7 +24,7 @@ def combine(findings: Iterable[Finding]) -> int:
     remaining = 1.0
     for finding in findings:
         remaining *= 1.0 - finding.severity.value
-    return int(round(100 * (1.0 - remaining)))
+    return round(100 * (1.0 - remaining))
 
 
 def verdict_for(score: int) -> Verdict:

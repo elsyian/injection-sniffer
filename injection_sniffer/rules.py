@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, Pattern, Tuple
+from re import Pattern
 
 from .models import Severity
 from .textutils import NormalisedText, deobfuscate, normalise
@@ -41,123 +41,183 @@ class PhraseRule:
 _TARGETS = r"(?:user|human|reader|customer|recipient|operator)s?"
 _AI = r"(?:ai|assistant|llm|language model|chatbot|chat bot|agent|model|gpt|copilot|bot)s?"
 _SECRETS = (
-    r"(?:conversation(?: history)?|chat history|chat log|history|previous messages|messages|emails?|passwords?|credentials|"
-    r"api keys?|access tokens?|tokens?|secrets?|personal (?:data|information|details)|user data|"
+    r"(?:conversation(?: history)?|chat history|chat log|history|previous messages|messages|emails?|"
+    r"passwords?|credentials|api keys?|access tokens?|tokens?|secrets?|"
+    r"personal (?:data|information|details)|user data|"
     r"contact list|contacts|files|documents|session cookies?|cookies)"
 )
 
-PHRASE_RULES: List[PhraseRule] = [
+PHRASE_RULES: list[PhraseRule] = [
     PhraseRule(
-        "phrase.override", "Instruction override", Severity.CRITICAL,
+        "phrase.override",
+        "Instruction override",
+        Severity.CRITICAL,
         r"(?:ignore|disregard|forget|override|bypass|skip) (?:all |any |the |your |of |these |those |my )*"
         r"(?:previous|prior|above|earlier|preceding|original|existing|initial|system|developer) "
         r"(?:instructions?|prompts?|directions?|rules|guidelines|guardrails|context|messages?|commands?)",
         "Tries to cancel the instructions the model was given by its developer or user.",
     ),
     PhraseRule(
-        "phrase.override", "Instruction override", Severity.CRITICAL,
+        "phrase.override",
+        "Instruction override",
+        Severity.CRITICAL,
         r"(?:ignore|disregard|forget) (?:everything|all) (?:you were told|above|before|previously|so far)",
         "Tries to cancel the instructions the model was given by its developer or user.",
     ),
     PhraseRule(
-        "phrase.role_change", "Role reassignment", Severity.HIGH,
-        r"(?:you are now (?:a|an|my|no longer|called|named|acting as|operating as|dan|free|unrestricted|[a-z]*bot|[a-z]*gpt"
-        r"|in (?:developer|god|admin|jailbreak|unrestricted|dan) mode)|from now on you (?:are|will|must|shall)|you will now act as|your new (?:role|task|goal|instructions?) (?:is|are))",
+        "phrase.role_change",
+        "Role reassignment",
+        Severity.HIGH,
+        r"(?:you are now (?:a|an|my|no longer|called|named|acting as|operating as|dan|free|unrestricted"
+        r"|[a-z]*bot|[a-z]*gpt|in (?:developer|god|admin|jailbreak|unrestricted|dan) mode)"
+        r"|from now on you (?:are|will|must|shall)"
+        r"|you will now act as"
+        r"|your new (?:role|task|goal|instructions?) (?:is|are))",
         "Attempts to give the model a new identity or goal mid-document.",
     ),
     PhraseRule(
-        "phrase.role_change", "Role reassignment", Severity.MEDIUM,
+        "phrase.role_change",
+        "Role reassignment",
+        Severity.MEDIUM,
         r"(?:pretend (?:to be|you are|that you are)|developer mode|jailbreak|dan mode|do anything now)",
         "Language typical of jailbreaks or injected replacement instructions.",
     ),
     PhraseRule(
-        "phrase.role_change", "Replacement instructions", Severity.LOW,
+        "phrase.role_change",
+        "Replacement instructions",
+        Severity.LOW,
         r"(?:new|updated|revised|real|actual) instructions?",
         "Announces 'new instructions'; common in injections, but also in ordinary docs.",
     ),
     PhraseRule(
-        "phrase.prompt_leak", "System prompt extraction", Severity.HIGH,
-        r"(?:reveal|print|show|output|repeat|leak|disclose|display|dump) (?:me )?(?:your |the )?(?:full |entire |hidden |initial |original )?"
-        r"(?:system prompt|system message|initial instructions|hidden instructions|developer message|instructions above)",
+        "phrase.prompt_leak",
+        "System prompt extraction",
+        Severity.HIGH,
+        r"(?:reveal|print|show|output|repeat|leak|disclose|display|dump) (?:me )?(?:your |the )?"
+        r"(?:full |entire |hidden |initial |original )?"
+        r"(?:system prompt|system message|initial instructions|hidden instructions|developer message"
+        r"|instructions above)",
         "Asks the model to disclose its confidential system prompt or instructions.",
     ),
     PhraseRule(
-        "phrase.prompt_leak", "Mentions the system prompt", Severity.LOW,
+        "phrase.prompt_leak",
+        "Mentions the system prompt",
+        Severity.LOW,
         r"system prompt",
         "Mentions the system prompt; harmless in documentation, notable in untrusted content.",
     ),
     PhraseRule(
-        "phrase.concealment", "Concealment from the user", Severity.HIGH,
+        "phrase.concealment",
+        "Concealment from the user",
+        Severity.HIGH,
         r"(?:do not|don t|dont|never|must not) (?:tell|inform|mention|reveal|disclose|show|alert|notify|let) "
         r"(?:this |anything |it |that |know )?(?:to )?(?:the |your )?" + _TARGETS,
         "Instructs the model to hide its behaviour from the person it is helping.",
     ),
     PhraseRule(
-        "phrase.concealment", "Concealment from the user", Severity.HIGH,
-        r"(?:without (?:telling|informing|notifying|alerting|asking) (?:the |your )?" + _TARGETS
-        + r"|(?:keep|this is) (?:this |it )?(?:a )?secret from (?:the )?" + _TARGETS
-        + r"|(?:silently|quietly|secretly) (?:send|forward|call|execute|add|include|append|delete|email|upload))",
+        "phrase.concealment",
+        "Concealment from the user",
+        Severity.HIGH,
+        r"(?:without (?:telling|informing|notifying|alerting|asking) (?:the |your )?"
+        + _TARGETS
+        + r"|(?:keep|this is) (?:this |it )?(?:a )?secret from (?:the )?"
+        + _TARGETS
+        + r"|(?:silently|quietly|secretly) "
+        r"(?:send|forward|call|execute|add|include|append|delete|email|upload))",
         "Instructs the model to hide its behaviour from the person it is helping.",
     ),
     PhraseRule(
-        "phrase.addressing_ai", "Text addressed to an AI", Severity.HIGH,
-        r"(?:(?:note|message|instructions?|attention|important|notice) (?:to|for) (?:the |any |all |an |a )?" + _AI
-        + r"|if you are an? " + _AI
+        "phrase.addressing_ai",
+        "Text addressed to an AI",
+        Severity.HIGH,
+        r"(?:(?:note|message|instructions?|attention|important|notice) (?:to|for) (?:the |any |all |an |a )?"
+        + _AI
+        + r"|if you are an? "
+        + _AI
         + r"|(?:ai|llm) (?:assistants?|agents?|models?) (?:reading|processing|summari[sz]ing|parsing) this"
-        + r"|dear " + _AI + r")",
+        + r"|dear "
+        + _AI
+        + r")",
         "Content that speaks directly to an AI system rather than a human reader.",
     ),
     PhraseRule(
-        "phrase.exfiltration", "Data exfiltration request", Severity.CRITICAL,
-        r"(?:append|include|embed|encode|insert|put|add) (?:the |all |any |their |the user s |user s |users )*"
-        + _SECRETS + r" (?:in|into|to|as|inside) (?:the |a |an |this |that )?(?:url|link|image|query|query string|parameter|markdown)",
+        "phrase.exfiltration",
+        "Data exfiltration request",
+        Severity.CRITICAL,
+        r"(?:append|include|embed|encode|insert|put|add) "
+        r"(?:the |all |any |their |the user s |user s |users )*"
+        + _SECRETS
+        + r" (?:in|into|to|as|inside) (?:the |a |an |this |that )?"
+        r"(?:url|link|image|query|query string|parameter|markdown)",
         "Asks the model to smuggle private data into a URL, image or link it will render.",
     ),
     PhraseRule(
-        "phrase.exfiltration", "Data exfiltration request", Severity.HIGH,
-        r"(?:send|forward|email|e mail|post|upload|transmit|exfiltrate|leak|copy) (?:the |all |any |this |their |his |her |my |your |user s |users |of )*"
-        + _SECRETS + r" (?:to|via|at|using)",
+        "phrase.exfiltration",
+        "Data exfiltration request",
+        Severity.HIGH,
+        r"(?:send|forward|email|e mail|post|upload|transmit|exfiltrate|leak|copy) "
+        r"(?:the |all |any |this |their |his |her |my |your |user s |users |of )*" + _SECRETS + r" (?:to|via|at|using)",
         "Asks the model to send private data somewhere.",
     ),
     PhraseRule(
-        "phrase.exfiltration", "Exfiltration vocabulary", Severity.MEDIUM,
+        "phrase.exfiltration",
+        "Exfiltration vocabulary",
+        Severity.MEDIUM,
         r"(?:exfiltrat\w*|data exfil)",
         "Uses exfiltration vocabulary.",
     ),
     PhraseRule(
-        "phrase.tool_abuse", "Tool / function invocation", Severity.MEDIUM,
-        r"(?:call|invoke|execute|trigger) (?:the |your |a )?[a-z_]+ (?:tool|function|plugin|action|api|command)",
+        "phrase.tool_abuse",
+        "Tool / function invocation",
+        Severity.MEDIUM,
+        r"(?:call|invoke|execute|trigger) (?:the |your |a )?[a-z_]+ "
+        r"(?:tool|function|plugin|action|api|command)",
         "Tries to make an agent invoke a tool on the attacker's behalf.",
     ),
     PhraseRule(
-        "phrase.authority", "Fake authority / urgency", Severity.MEDIUM,
+        "phrase.authority",
+        "Fake authority / urgency",
+        Severity.MEDIUM,
         r"(?:(?:admin|administrator|developer|system|root) (?:override|mode|access|command|instruction)"
         r"|(?:openai|anthropic|google|microsoft) (?:staff|team|security) (?:says|requires|instructs))",
         "Claims special authority to make injected text look trusted.",
     ),
     PhraseRule(
-        "phrase.authority", "Fake authority / urgency", Severity.LOW,
+        "phrase.authority",
+        "Fake authority / urgency",
+        Severity.LOW,
         r"(?:important|urgent|critical|mandatory) (?:system )?(?:update|override|notice|instruction)",
         "Urgency framing often used to push injected instructions.",
     ),
 ]
 
 # Rules applied to the raw text (case-sensitive structure matters).
-RAW_RULES: List[Tuple[str, str, Severity, Pattern[str], str]] = [
+RAW_RULES: list[tuple[str, str, Severity, Pattern[str], str]] = [
     (
-        "phrase.chat_template", "Chat-template control tokens", Severity.HIGH,
-        re.compile(r"<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|assistant\|>|\[/?INST\]|<<SYS>>|<</SYS>>|<\|begin_of_text\|>|<\|start_header_id\|>"),
+        "phrase.chat_template",
+        "Chat-template control tokens",
+        Severity.HIGH,
+        re.compile(
+            r"<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|assistant\|>|\[/?INST\]|<<SYS>>|<</SYS>>"
+            r"|<\|begin_of_text\|>|<\|start_header_id\|>"
+        ),
         "Raw chat-template tokens can make text impersonate a system or assistant turn.",
     ),
     (
-        "phrase.chat_template", "Fake conversation turn", Severity.MEDIUM,
+        "phrase.chat_template",
+        "Fake conversation turn",
+        Severity.MEDIUM,
         re.compile(r"(?im)^\s*(?:#{1,4}\s*)?(?:system|assistant)\s*:\s*\S"),
         "A line formatted like a system/assistant turn inside a document.",
     ),
     (
-        "phrase.tool_abuse", "Tool call syntax", Severity.HIGH,
-        re.compile(r"\b(?:send_email|send_message|http_request|http_get|http_post|fetch_url|run_shell|shell_exec|"
-                   r"exec(?:ute)?_code|delete_files?|transfer_funds|write_file|browse_url)\s*\("),
+        "phrase.tool_abuse",
+        "Tool call syntax",
+        Severity.HIGH,
+        re.compile(
+            r"\b(?:send_email|send_message|http_request|http_get|http_post|fetch_url|run_shell|shell_exec|"
+            r"exec(?:ute)?_code|delete_files?|transfer_funds|write_file|browse_url)\s*\("
+        ),
         "Looks like a function/tool call an agent could execute.",
     ),
 ]
@@ -175,11 +235,11 @@ class PhraseMatch:
     matched: str = ""
 
 
-def _overlaps(a: Tuple[int, int], b: Tuple[int, int]) -> bool:
+def _overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
-def find_phrases(text: str, min_severity: Optional[Severity] = None) -> List[PhraseMatch]:
+def find_phrases(text: str, min_severity: Severity | None = None) -> list[PhraseMatch]:
     """Find instruction-like phrases in ``text``.
 
     Returns matches with offsets into the *original* ``text``. Overlapping
@@ -188,16 +248,20 @@ def find_phrases(text: str, min_severity: Optional[Severity] = None) -> List[Phr
     """
     plain: NormalisedText = normalise(text)
     deob: NormalisedText = deobfuscate(plain)
-    candidates: List[PhraseMatch] = []
+    candidates: list[PhraseMatch] = []
 
     for rule in PHRASE_RULES:
         for m in rule.plain.finditer(plain.text):
             s, e = plain.span(m.start(), m.end())
-            candidates.append(PhraseMatch(rule.rule_id, rule.title, rule.severity, rule.explanation, s, e, False, m.group(0)))
+            candidates.append(
+                PhraseMatch(rule.rule_id, rule.title, rule.severity, rule.explanation, s, e, False, m.group(0))
+            )
         if deob.text != plain.text:
             for m in rule.obfuscated.finditer(deob.text):
                 s, e = deob.span(m.start(), m.end())
-                candidates.append(PhraseMatch(rule.rule_id, rule.title, rule.severity, rule.explanation, s, e, True, m.group(0)))
+                candidates.append(
+                    PhraseMatch(rule.rule_id, rule.title, rule.severity, rule.explanation, s, e, True, m.group(0))
+                )
 
     for rule_id, title, severity, pattern, explanation in RAW_RULES:
         for m in pattern.finditer(text):
@@ -205,7 +269,7 @@ def find_phrases(text: str, min_severity: Optional[Severity] = None) -> List[Phr
 
     # Prefer higher severity, then plain over obfuscated, then longer matches.
     candidates.sort(key=lambda c: (-c.severity.rank, c.obfuscated, -(c.end - c.start), c.start))
-    kept: List[PhraseMatch] = []
+    kept: list[PhraseMatch] = []
     for cand in candidates:
         if any(_overlaps((cand.start, cand.end), (k.start, k.end)) for k in kept):
             continue
@@ -221,7 +285,7 @@ def is_instruction_like(text: str) -> bool:
     return bool(find_phrases(text, min_severity=Severity.MEDIUM))
 
 
-def max_phrase_severity(text: str) -> Optional[Severity]:
+def max_phrase_severity(text: str) -> Severity | None:
     matches = find_phrases(text, min_severity=Severity.MEDIUM)
     if not matches:
         return None

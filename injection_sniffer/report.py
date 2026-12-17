@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import IO, Iterable, List, Optional
+from collections.abc import Iterable
+from typing import IO
 
 from . import __version__
 from .models import Finding, ScanResult, Severity, Verdict
@@ -29,21 +30,21 @@ VERDICT_COLOURS = {
 
 def _enable_windows_ansi() -> None:
     """Turn on virtual-terminal processing on Windows consoles (best effort)."""
-    if os.name != "nt":
+    if sys.platform != "win32":  # also lets mypy skip ctypes.windll on other platforms
         return
     try:
         import ctypes
 
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        kernel32 = ctypes.windll.kernel32
         handle = kernel32.GetStdHandle(-11)
         mode = ctypes.c_uint32()
         if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
             kernel32.SetConsoleMode(handle, mode.value | 0x0004)
-    except Exception:  # pragma: no cover - purely cosmetic
-        pass
+    except Exception:  # pragma: no cover - purely cosmetic; plain output still works
+        return
 
 
-def use_colour(stream: IO[str], force: Optional[bool] = None) -> bool:
+def use_colour(stream: IO[str], force: bool | None = None) -> bool:
     """Decide whether to emit ANSI colours (honours NO_COLOR and FORCE_COLOR)."""
     if force is not None:
         return force
@@ -66,11 +67,11 @@ class Painter:
 
 
 def score_bar(score: int, width: int = 20) -> str:
-    filled = int(round(score / 100 * width))
+    filled = round(score / 100 * width)
     return "#" * filled + "." * (width - filled)
 
 
-def format_finding(finding: Finding, paint: Painter) -> List[str]:
+def format_finding(finding: Finding, paint: Painter) -> list[str]:
     sev = finding.severity
     tag = paint(f" {sev.label.upper():<8} ", SEVERITY_COLOURS[sev])
     lines = [
@@ -85,7 +86,7 @@ def format_finding(finding: Finding, paint: Painter) -> List[str]:
 
 
 def format_result(result: ScanResult, paint: Painter, min_severity: Severity = Severity.LOW) -> str:
-    out: List[str] = []
+    out: list[str] = []
     verdict = paint(result.verdict.value.upper(), VERDICT_COLOURS[result.verdict])
     if result.error:
         out.append(f"{paint(result.source, BOLD)}")
@@ -104,8 +105,8 @@ def format_result(result: ScanResult, paint: Painter, min_severity: Severity = S
     return "\n".join(out)
 
 
-def format_summary(results: List[ScanResult], paint: Painter) -> str:
-    counts = {v: 0 for v in Verdict}
+def format_summary(results: list[ScanResult], paint: Painter) -> str:
+    counts = dict.fromkeys(Verdict, 0)
     errors = 0
     for r in results:
         if r.error:
@@ -130,9 +131,9 @@ def format_summary(results: List[ScanResult], paint: Painter) -> str:
 
 
 def render_terminal(
-    results: List[ScanResult],
-    stream: Optional[IO[str]] = None,
-    colour: Optional[bool] = None,
+    results: list[ScanResult],
+    stream: IO[str] | None = None,
+    colour: bool | None = None,
     min_severity: Severity = Severity.LOW,
     quiet: bool = False,
 ) -> None:
@@ -147,7 +148,7 @@ def render_terminal(
     stream.write(format_summary(results, paint).lstrip("\n") + "\n")
 
 
-def render_json(results: Iterable[ScanResult], stream: Optional[IO[str]] = None) -> None:
+def render_json(results: Iterable[ScanResult], stream: IO[str] | None = None) -> None:
     stream = stream if stream is not None else sys.stdout
     payload = {
         "tool": "injection-sniffer",

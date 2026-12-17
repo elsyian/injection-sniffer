@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import sys
 from pathlib import Path
-from typing import List, Optional
 
 from . import __version__
 from .detectors import default_detectors
@@ -34,14 +34,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("paths", nargs="*", type=Path, help="files or directories to scan")
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
-    parser.add_argument("--sanitize", metavar="OUT_DIR", type=Path,
-                        help="write cleaned copies (invisible chars and hidden HTML removed) to OUT_DIR")
-    parser.add_argument("--min-severity", choices=[s.label for s in Severity], default="low",
-                        help="hide findings below this severity in the terminal report (default: low)")
-    parser.add_argument("--fail-on", choices=list(FAIL_LEVELS), default="likely",
-                        help="exit 1 when any file reaches this verdict (default: likely)")
-    parser.add_argument("--all-files", action="store_true",
-                        help="inside directories, scan every file as plain text, not just known extensions")
+    parser.add_argument(
+        "--sanitize",
+        metavar="OUT_DIR",
+        type=Path,
+        help="write cleaned copies (invisible chars and hidden HTML removed) to OUT_DIR",
+    )
+    parser.add_argument(
+        "--min-severity",
+        choices=[s.label for s in Severity],
+        default="low",
+        help="hide findings below this severity in the terminal report (default: low)",
+    )
+    parser.add_argument(
+        "--fail-on",
+        choices=list(FAIL_LEVELS),
+        default="likely",
+        help="exit 1 when any file reaches this verdict (default: likely)",
+    )
+    parser.add_argument(
+        "--all-files",
+        action="store_true",
+        help="inside directories, scan every file as plain text, not just known extensions",
+    )
     parser.add_argument("-q", "--quiet", action="store_true", help="only report files that are not clean")
     colour = parser.add_mutually_exclusive_group()
     colour.add_argument("--color", dest="colour", action="store_true", default=None, help="force ANSI colours")
@@ -56,13 +71,11 @@ def _make_stdout_safe() -> None:
     for name in ("stdout", "stderr"):
         stream = getattr(sys, name)
         if isinstance(stream, io.TextIOWrapper):
-            try:
+            with contextlib.suppress(AttributeError, ValueError):
                 stream.reconfigure(encoding="utf-8", errors="replace")
-            except (AttributeError, ValueError):  # pragma: no cover
-                pass
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     _make_stdout_safe()
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -81,11 +94,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return EXIT_ERROR
 
     files = list(iter_files(args.paths, all_files=args.all_files))
-    results: List[ScanResult] = [scan_file(f) for f in files]
+    results: list[ScanResult] = [scan_file(f) for f in files]
 
     if args.sanitize:
         out_dir: Path = args.sanitize
-        for path, result in zip(files, results):
+        for path, result in zip(files, results, strict=True):
             if result.error:
                 continue
             root = next((p for p in args.paths if p.is_dir() and p in path.parents), None)
@@ -96,7 +109,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.json:
         render_json(results)
     else:
-        render_terminal(results, colour=args.colour, min_severity=Severity.from_label(args.min_severity), quiet=args.quiet)
+        render_terminal(
+            results, colour=args.colour, min_severity=Severity.from_label(args.min_severity), quiet=args.quiet
+        )
 
     if any(r.error for r in results):
         return EXIT_ERROR

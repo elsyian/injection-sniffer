@@ -5,33 +5,32 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import List
 
 # Zero-width / invisible formatting characters commonly abused to hide text.
 ZERO_WIDTH = {
-    "​": "ZERO WIDTH SPACE",
-    "‌": "ZERO WIDTH NON-JOINER",
-    "‍": "ZERO WIDTH JOINER",
-    "⁠": "WORD JOINER",
-    "⁡": "FUNCTION APPLICATION",
-    "⁢": "INVISIBLE TIMES",
-    "⁣": "INVISIBLE SEPARATOR",
-    "⁤": "INVISIBLE PLUS",
-    "﻿": "ZERO WIDTH NO-BREAK SPACE (BOM)",
-    "᠎": "MONGOLIAN VOWEL SEPARATOR",
-    "­": "SOFT HYPHEN",
+    "\u200b": "ZERO WIDTH SPACE",
+    "\u200c": "ZERO WIDTH NON-JOINER",
+    "\u200d": "ZERO WIDTH JOINER",
+    "\u2060": "WORD JOINER",
+    "\u2061": "FUNCTION APPLICATION",
+    "\u2062": "INVISIBLE TIMES",
+    "\u2063": "INVISIBLE SEPARATOR",
+    "\u2064": "INVISIBLE PLUS",
+    "\ufeff": "ZERO WIDTH NO-BREAK SPACE (BOM)",
+    "\u180e": "MONGOLIAN VOWEL SEPARATOR",
+    "\u00ad": "SOFT HYPHEN",
 }
 
 # Bidirectional controls. Overrides are the dangerous "Trojan Source" ones.
-BIDI_OVERRIDES = {"‭": "LEFT-TO-RIGHT OVERRIDE", "‮": "RIGHT-TO-LEFT OVERRIDE"}
+BIDI_OVERRIDES = {"\u202d": "LEFT-TO-RIGHT OVERRIDE", "\u202e": "RIGHT-TO-LEFT OVERRIDE"}
 BIDI_EMBED_ISOLATE = {
-    "‪": "LEFT-TO-RIGHT EMBEDDING",
-    "‫": "RIGHT-TO-LEFT EMBEDDING",
-    "‬": "POP DIRECTIONAL FORMATTING",
-    "⁦": "LEFT-TO-RIGHT ISOLATE",
-    "⁧": "RIGHT-TO-LEFT ISOLATE",
-    "⁨": "FIRST STRONG ISOLATE",
-    "⁩": "POP DIRECTIONAL ISOLATE",
+    "\u202a": "LEFT-TO-RIGHT EMBEDDING",
+    "\u202b": "RIGHT-TO-LEFT EMBEDDING",
+    "\u202c": "POP DIRECTIONAL FORMATTING",
+    "\u2066": "LEFT-TO-RIGHT ISOLATE",
+    "\u2067": "RIGHT-TO-LEFT ISOLATE",
+    "\u2068": "FIRST STRONG ISOLATE",
+    "\u2069": "POP DIRECTIONAL ISOLATE",
 }
 BIDI_CONTROLS = {**BIDI_OVERRIDES, **BIDI_EMBED_ISOLATE}
 
@@ -79,7 +78,7 @@ def visible_repr(text: str, limit: int = 160) -> str:
     def hidden(c: str) -> bool:
         return is_invisible(c) or unicodedata.category(c) == "Cf"
 
-    out: List[str] = []
+    out: list[str] = []
     i = 0
     while i < len(text):
         ch = text[i]
@@ -130,9 +129,7 @@ def printable_ratio(text: str) -> float:
 # Normalisation for phrase matching
 # ---------------------------------------------------------------------------
 
-LEET_MAP = str.maketrans(
-    {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"}
-)
+LEET_MAP = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
 
 # Runs of single letters separated by a spacer, e.g. "i g n o r e" or "i.g.n.o.r.e".
 _SPACED_LETTERS = re.compile(r"(?<![a-z0-9])(?:[a-z0-9@$][ .\-_*]){3,}[a-z0-9@$](?![a-z0-9])")
@@ -146,7 +143,7 @@ class NormalisedText:
     """
 
     text: str
-    index: List[int]
+    index: list[int]
 
     def span(self, start: int, end: int) -> tuple:
         """Map a [start, end) span in the normalised text back to the original."""
@@ -159,8 +156,8 @@ class NormalisedText:
 
 def normalise(text: str) -> NormalisedText:
     """Lowercase, NFKC-fold, drop invisible/format chars and collapse whitespace."""
-    chars: List[str] = []
-    index: List[int] = []
+    chars: list[str] = []
+    index: list[int] = []
     prev_space = True
     for i, ch in enumerate(text):
         if is_invisible(ch) or unicodedata.category(ch) == "Cf":
@@ -193,7 +190,7 @@ def deobfuscate(norm: NormalisedText) -> NormalisedText:
         for k in range(match.start(), match.end()):
             if norm.text[k] in " .-_*":
                 keep[k] = False
-    chars = [c for c, k in zip(norm.text, keep) if k]
-    index = [ix for ix, k in zip(norm.index, keep) if k]
+    chars = [c for c, k in zip(norm.text, keep, strict=True) if k]
+    index = [ix for ix, k in zip(norm.index, keep, strict=True) if k]
     text = "".join(chars).translate(LEET_MAP)
     return NormalisedText(text, index)

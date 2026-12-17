@@ -1,7 +1,5 @@
 """Pluggable detectors. Each one inspects a :class:`~injection_sniffer.models.Part`."""
 
-from typing import List
-
 from .base import Detector
 from .encoded import EncodedPayloadDetector
 from .html import HiddenHtmlDetector
@@ -10,7 +8,7 @@ from .phrases import InstructionPhraseDetector
 from .unicode import BidiDetector, InvisibleCharDetector
 
 
-def default_detectors() -> List[Detector]:
+def default_detectors() -> list[Detector]:
     """Return a fresh list of the built-in detectors, in reporting order."""
     return [
         InvisibleCharDetector(),
@@ -23,8 +21,8 @@ def default_detectors() -> List[Detector]:
 
 
 __all__ = [
-    "Detector",
     "BidiDetector",
+    "Detector",
     "EncodedPayloadDetector",
     "ExfilLinkDetector",
     "HiddenHtmlDetector",

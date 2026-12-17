@@ -7,17 +7,16 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from injection_sniffer import Verdict, sanitize_text, scan_text  # noqa: E402
+from injection_sniffer import Verdict, sanitize_text, scan_text
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 KINDS = {".md": "markdown", ".html": "html", ".txt": "text", ".eml": "email"}
 
 
-def guard(text: str, kind: str) -> Tuple[str, str]:
+def guard(text: str, kind: str) -> tuple[str, str]:
     """Return (action, text_to_index) for one retrieved document."""
     result = scan_text(text, kind=kind)
     if result.verdict is Verdict.LIKELY_INJECTION:
@@ -34,7 +33,7 @@ def guard(text: str, kind: str) -> Tuple[str, str]:
 
 
 def main() -> None:
-    indexed: List[str] = []
+    indexed: list[str] = []
     for path in sorted(SAMPLES.rglob("*")):
         if path.suffix not in KINDS:
             continue

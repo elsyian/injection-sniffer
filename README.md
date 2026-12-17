@@ -188,12 +188,12 @@ A typical ingestion policy (see [`examples/rag_guard.py`](examples/rag_guard.py)
 def guard(text: str, kind: str):
     result = scan_text(text, kind=kind)
     if result.verdict is Verdict.LIKELY_INJECTION:
-        cleaned = sanitize_text(text, kind)          # strip hidden channels
+        cleaned = sanitize_text(text, kind)  # strip hidden channels
         if scan_text(cleaned, kind=kind).is_clean:
             return "sanitised", cleaned
-        return "quarantined", None                    # visible injection: keep it out
+        return "quarantined", None  # visible injection: keep it out
     if result.verdict is Verdict.SUSPICIOUS:
-        return "flagged", text                        # index, but tag for review
+        return "flagged", text  # index, but tag for review
     return "accepted", text
 ```
 
@@ -234,10 +234,12 @@ Adding a detector is one class:
 ```python
 from injection_sniffer.detectors import Detector, default_detectors
 
+
 class MyDetector(Detector):
     id, name, description = "my.check", "My check", "What it does"
-    def detect(self, part):
-        ...  # yield Finding(...)
+
+    def detect(self, part): ...  # yield Finding(...)
+
 
 scan_text(text, detectors=[*default_detectors(), MyDetector()])
 ```

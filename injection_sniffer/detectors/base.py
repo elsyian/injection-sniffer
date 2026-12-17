@@ -9,7 +9,7 @@ objects. Adding a new check means writing one class and registering it in
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Iterable
+from collections.abc import Iterable
 
 from ..models import Finding, Location, Part, Segment
 

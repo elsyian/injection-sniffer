@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 
 class Severity(Enum):
@@ -28,13 +28,13 @@ class Severity(Enum):
     def rank(self) -> int:
         return list(Severity).index(self)
 
-    def bump(self, steps: int = 1) -> "Severity":
+    def bump(self, steps: int = 1) -> Severity:
         """Return the severity ``steps`` levels higher (capped at CRITICAL)."""
         members = list(Severity)
         return members[min(self.rank + steps, len(members) - 1)]
 
     @classmethod
-    def from_label(cls, label: str) -> "Severity":
+    def from_label(cls, label: str) -> Severity:
         try:
             return cls[label.strip().upper()]
         except KeyError as exc:  # pragma: no cover - argparse validates choices
@@ -67,7 +67,7 @@ class Location:
             base += f" [{self.channel}]"
         return base
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {"part": self.part, "line": self.line, "col": self.col, "channel": self.channel}
 
 
@@ -81,10 +81,10 @@ class Finding:
     explanation: str
     snippet: str
     location: Location
-    decoded: Optional[str] = None
+    decoded: str | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        data: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
             "rule_id": self.rule_id,
             "title": self.title,
             "severity": self.severity.label,
@@ -110,7 +110,7 @@ class Segment:
     col: int = 1
     channel: str = "visible"
 
-    def position(self, offset: int) -> Tuple[int, int]:
+    def position(self, offset: int) -> tuple[int, int]:
         """Translate an offset inside ``text`` to an absolute (line, col)."""
         return offset_to_linecol(self.text, offset, self.line, self.col)
 
@@ -127,14 +127,14 @@ class HtmlLink:
 class HtmlInfo:
     """Result of parsing an HTML (or markdown-with-HTML) part."""
 
-    visible: List[Segment] = field(default_factory=list)
-    hidden: List[Segment] = field(default_factory=list)
-    comments: List[Segment] = field(default_factory=list)
-    attributes: List[Segment] = field(default_factory=list)
-    links: List[HtmlLink] = field(default_factory=list)
+    visible: list[Segment] = field(default_factory=list)
+    hidden: list[Segment] = field(default_factory=list)
+    comments: list[Segment] = field(default_factory=list)
+    attributes: list[Segment] = field(default_factory=list)
+    links: list[HtmlLink] = field(default_factory=list)
     sanitized: str = ""
 
-    def all_segments(self) -> List[Segment]:
+    def all_segments(self) -> list[Segment]:
         return [*self.visible, *self.hidden, *self.comments, *self.attributes]
 
 
@@ -145,10 +145,10 @@ class Part:
     name: str
     raw: str
     kind: str = "text"  # "text" | "markdown" | "html"
-    html: Optional[HtmlInfo] = None
+    html: HtmlInfo | None = None
 
     @property
-    def segments(self) -> List[Segment]:
+    def segments(self) -> list[Segment]:
         if self.html is not None:
             return self.html.all_segments()
         return [Segment(self.raw)]
@@ -157,7 +157,7 @@ class Part:
 @dataclass
 class Document:
     source: str
-    parts: List[Part]
+    parts: list[Part]
     file_type: str = "text"
 
 
@@ -168,16 +168,16 @@ class ScanResult:
     source: str
     score: int
     verdict: Verdict
-    findings: List[Finding]
+    findings: list[Finding]
     file_type: str = "text"
-    error: Optional[str] = None
+    error: str | None = None
 
     @property
     def is_clean(self) -> bool:
         return self.verdict is Verdict.CLEAN and self.error is None
 
-    def to_dict(self) -> Dict[str, Any]:
-        data: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
             "source": self.source,
             "file_type": self.file_type,
             "score": self.score,
@@ -189,7 +189,7 @@ class ScanResult:
         return data
 
 
-def offset_to_linecol(text: str, offset: int, line: int = 1, col: int = 1) -> Tuple[int, int]:
+def offset_to_linecol(text: str, offset: int, line: int = 1, col: int = 1) -> tuple[int, int]:
     """Return the (line, col) of ``text[offset]`` given where ``text`` starts."""
     before = text[:offset]
     newlines = before.count("\n")

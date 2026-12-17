@@ -12,17 +12,17 @@ Public API::
 
 __version__ = "0.3.0"
 
-from .models import Finding, Location, ScanResult, Severity, Verdict  # noqa: E402
-from .sanitize import sanitize_text, strip_invisible  # noqa: E402
-from .scanner import scan_document, scan_file, scan_paths, scan_text  # noqa: E402
+from .models import Finding, Location, ScanResult, Severity, Verdict
+from .sanitize import sanitize_text, strip_invisible
+from .scanner import scan_document, scan_file, scan_paths, scan_text
 
 __all__ = [
-    "__version__",
     "Finding",
     "Location",
     "ScanResult",
     "Severity",
     "Verdict",
+    "__version__",
     "sanitize_text",
     "scan_document",
     "scan_file",

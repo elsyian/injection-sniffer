@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import email
 import email.policy
+from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
-from typing import Iterator, List, Optional
 
 from .htmlparse import parse_html
 from .models import Document, Part
@@ -43,9 +43,9 @@ def detect_kind(path: Path) -> str:
     return SUPPORTED_EXTENSIONS.get(path.suffix.lower(), "text")
 
 
-def _payload_text(part: Message) -> Optional[str]:
+def _payload_text(part: Message) -> str | None:
     payload = part.get_payload(decode=True)
-    if payload is None:
+    if not isinstance(payload, bytes):
         return None
     charset = part.get_content_charset() or "utf-8"
     try:
@@ -57,7 +57,7 @@ def _payload_text(part: Message) -> Optional[str]:
 def load_email(data: bytes, source: str = "<email>") -> Document:
     """Parse an RFC 822 message, returning header, text/plain and text/html parts."""
     msg = email.message_from_bytes(data, policy=email.policy.default)
-    parts: List[Part] = []
+    parts: list[Part] = []
     for header in ("Subject", "From", "Reply-To"):
         value = msg.get(header)
         if value:
@@ -97,7 +97,7 @@ def load_file(path: Path) -> Document:
     return load_text(decode_bytes(data), kind, str(path))
 
 
-def iter_files(paths: List[Path], all_files: bool = False) -> Iterator[Path]:
+def iter_files(paths: list[Path], all_files: bool = False) -> Iterator[Path]:
     """Yield files from ``paths``, recursing into directories.
 
     Inside directories only supported extensions are scanned unless

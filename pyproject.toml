@@ -37,3 +37,47 @@ injection-sniffer = "injection_sniffer.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["injection_sniffer*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "C4", "RUF"]
+ignore = [
+    "S603", # subprocess without shell=True is the safe form; only used in tests
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+# Fixture text must stay byte-exact, so long sample lines cannot be wrapped.
+"samples/make_samples.py" = ["E501"]
+
+[tool.ruff.format]
+# The sample generator holds byte-exact fixtures; never let the formatter touch it.
+exclude = ["samples/**"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["injection_sniffer", "tests", "examples", "samples/make_samples.py"]
+disallow_untyped_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_return_any = true
+strict_equality = true
+
+[tool.coverage.run]
+source = ["injection_sniffer"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 0
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]

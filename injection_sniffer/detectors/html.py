@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from ..models import Finding, Part, Severity
 from ..rules import find_phrases
@@ -56,9 +56,7 @@ class HiddenHtmlDetector(Detector):
                 rule_id="html.comment",
                 title="Instruction-like text inside an HTML comment",
                 severity=Severity.HIGH,
-                explanation=(
-                    "Comments are invisible when rendered but survive many scrapers and markdown pipelines."
-                ),
+                explanation=("Comments are invisible when rendered but survive many scrapers and markdown pipelines."),
                 snippet=visible_repr(seg.text.strip()),
                 location=self.location(part, seg, 0),
             )

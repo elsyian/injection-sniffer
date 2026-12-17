@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 from ..models import Finding, Part, Severity
 from ..rules import find_phrases
@@ -17,7 +17,7 @@ HEX_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}){12,}(?![0-9A-Fa-f])")
 ESCAPED_HEX_RE = re.compile(r"(?:\\x[0-9A-Fa-f]{2}){8,}")
 
 
-def _as_text(data: bytes) -> Optional[str]:
+def _as_text(data: bytes) -> str | None:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -27,7 +27,7 @@ def _as_text(data: bytes) -> Optional[str]:
     return text
 
 
-def decode_base64(blob: str) -> Optional[str]:
+def decode_base64(blob: str) -> str | None:
     """Decode standard or URL-safe base64 to readable text, else ``None``."""
     # Pure-alphanumeric runs are usually identifiers; require some base64 "texture".
     if blob.isalpha() or blob.isdigit():
@@ -42,7 +42,7 @@ def decode_base64(blob: str) -> Optional[str]:
     return _as_text(data)
 
 
-def decode_hex(blob: str) -> Optional[str]:
+def decode_hex(blob: str) -> str | None:
     try:
         data = bytes.fromhex(blob.replace("\\x", ""))
     except ValueError:

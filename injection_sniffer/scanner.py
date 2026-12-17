@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import List, Optional, Sequence, Union
 
 from .detectors import Detector, default_detectors
 from .loaders import iter_files, load_file, load_text
-from .models import Document, ScanResult, Verdict
+from .models import Document, Finding, ScanResult, Verdict
 from .scoring import combine, verdict_for
 
 
-def scan_document(document: Document, detectors: Optional[Sequence[Detector]] = None) -> ScanResult:
+def scan_document(document: Document, detectors: Sequence[Detector] | None = None) -> ScanResult:
     """Run every detector over every part of ``document``."""
     active = list(detectors) if detectors is not None else default_detectors()
-    findings = []
+    findings: list[Finding] = []
     for part in document.parts:
         for detector in active:
             findings.extend(detector.detect(part))
@@ -27,7 +27,7 @@ def scan_text(
     text: str,
     kind: str = "text",
     source: str = "<string>",
-    detectors: Optional[Sequence[Detector]] = None,
+    detectors: Sequence[Detector] | None = None,
 ) -> ScanResult:
     """Scan an in-memory string.
 
@@ -41,7 +41,7 @@ def scan_text(
     return scan_document(load_text(text, kind, source), detectors)
 
 
-def scan_file(path: Union[str, Path], detectors: Optional[Sequence[Detector]] = None) -> ScanResult:
+def scan_file(path: str | Path, detectors: Sequence[Detector] | None = None) -> ScanResult:
     """Scan one file; errors are reported on the result rather than raised."""
     p = Path(path)
     try:
@@ -51,6 +51,6 @@ def scan_file(path: Union[str, Path], detectors: Optional[Sequence[Detector]] = 
     return scan_document(document, detectors)
 
 
-def scan_paths(paths: List[Path], all_files: bool = False) -> List[ScanResult]:
+def scan_paths(paths: list[Path], all_files: bool = False) -> list[ScanResult]:
     """Scan files and directories (recursively), returning one result per file."""
     return [scan_file(p) for p in iter_files(paths, all_files=all_files)]

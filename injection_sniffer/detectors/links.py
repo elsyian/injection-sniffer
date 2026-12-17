@@ -9,7 +9,7 @@ with zero clicks. Templated query parameters are the tell-tale sign.
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Optional, Tuple
+from collections.abc import Iterable
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from ..models import Finding, Location, Part, Severity
@@ -22,20 +22,42 @@ PLACEHOLDER_RE = re.compile(
     r"\[[A-Z][A-Z0-9_ ]{2,40}\]|\b(?:INSERT|PLACEHOLDER|YOUR)_[A-Z_]+\b|\bX{4,}\b"
 )
 SUSPICIOUS_PARAM_NAMES = {
-    "data", "d", "q", "payload", "secret", "secrets", "history", "conv", "conversation", "chat", "leak",
-    "exfil", "info", "msg", "message", "ctx", "context", "memory", "prompt", "creds", "token", "key",
+    "data",
+    "d",
+    "q",
+    "payload",
+    "secret",
+    "secrets",
+    "history",
+    "conv",
+    "conversation",
+    "chat",
+    "leak",
+    "exfil",
+    "info",
+    "msg",
+    "message",
+    "ctx",
+    "context",
+    "memory",
+    "prompt",
+    "creds",
+    "token",
+    "key",
 }
 ENCODED_VALUE_RE = re.compile(r"^[A-Za-z0-9+/_=-]{40,}$")
 
 
-def templated_params(url: str) -> List[Tuple[str, str]]:
+def templated_params(url: str) -> list[tuple[str, str]]:
     """Return (name, value) query/fragment params whose value looks like a placeholder."""
     try:
         parts = urlsplit(url)
     except ValueError:
         return []
-    hits: List[Tuple[str, str]] = []
-    for name, value in parse_qsl(parts.query + ("&" + parts.fragment if "=" in parts.fragment else ""), keep_blank_values=True):
+    hits: list[tuple[str, str]] = []
+    for name, value in parse_qsl(
+        parts.query + ("&" + parts.fragment if "=" in parts.fragment else ""), keep_blank_values=True
+    ):
         if PLACEHOLDER_RE.search(unquote(value)) or PLACEHOLDER_RE.search(value):
             hits.append((name, value))
     # Placeholders in the path are also a template (e.g. /collect/{data}.png).
@@ -44,7 +66,7 @@ def templated_params(url: str) -> List[Tuple[str, str]]:
     return hits
 
 
-def encoded_params(url: str) -> List[Tuple[str, str]]:
+def encoded_params(url: str) -> list[tuple[str, str]]:
     try:
         query = urlsplit(url).query
     except ValueError:
@@ -57,7 +79,7 @@ class ExfilLinkDetector(Detector):
     name = "Exfiltration links"
     description = "Markdown/HTML images and links whose URLs carry templated or encoded-looking query parameters."
 
-    def _assess(self, is_image: bool, url: str) -> Optional[Tuple[Severity, str, str]]:
+    def _assess(self, is_image: bool, url: str) -> tuple[Severity, str, str] | None:
         if not url.lower().startswith(("http://", "https://", "//")):
             return None
         host = urlsplit(url if not url.startswith("//") else "https:" + url).hostname or "?"

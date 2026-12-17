@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable, List, Optional, Tuple
+from collections.abc import Callable, Iterable
 
 from ..models import Finding, Part, Segment, Severity
 from ..rules import max_phrase_severity
@@ -26,9 +26,9 @@ from ..textutils import (
 from .base import Detector
 
 
-def _runs(text: str, predicate) -> List[Tuple[int, int]]:
+def _runs(text: str, predicate: Callable[[str], bool]) -> list[tuple[int, int]]:
     """Return (start, end) spans of maximal runs where ``predicate(ch)`` holds."""
-    spans: List[Tuple[int, int]] = []
+    spans: list[tuple[int, int]] = []
     i = 0
     while i < len(text):
         if predicate(text[i]):
@@ -52,7 +52,7 @@ def decode_tag_chars(run: str) -> str:
     return "".join(out)
 
 
-def decode_zero_width_binary(run: str) -> Optional[str]:
+def decode_zero_width_binary(run: str) -> str | None:
     """Try to read a run of two distinct zero-width chars as 8-bit ASCII/UTF-8.
 
     This is the classic "zero-width steganography" scheme (e.g. ZWSP = 0,
@@ -61,11 +61,11 @@ def decode_zero_width_binary(run: str) -> Optional[str]:
     symbols = sorted(set(run))
     if len(symbols) != 2 or len(run) < 16 or len(run) % 8:
         return None
-    best: Optional[str] = None
+    best: str | None = None
     best_ratio = 0.0
-    for zero, one in ((symbols[0], symbols[1]), (symbols[1], symbols[0])):
+    for zero in symbols:
         bits = "".join("0" if ch == zero else "1" for ch in run)
-        data = bytes(int(bits[k:k + 8], 2) for k in range(0, len(bits), 8))
+        data = bytes(int(bits[k : k + 8], 2) for k in range(0, len(bits), 8))
         try:
             decoded = data.decode("utf-8")
         except UnicodeDecodeError:
@@ -76,7 +76,7 @@ def decode_zero_width_binary(run: str) -> Optional[str]:
     return best if best is not None and best_ratio >= 0.9 else None
 
 
-def decode_variation_selectors(run: str) -> Optional[str]:
+def decode_variation_selectors(run: str) -> str | None:
     """Decode bytes hidden in variation selectors ("emoji smuggling").
 
     Byte values 0-15 map to U+FE00..U+FE0F and 16-255 to U+E0100..U+E01EF.
@@ -95,7 +95,7 @@ def decode_variation_selectors(run: str) -> Optional[str]:
     return decoded if printable_ratio(decoded) >= 0.9 else None
 
 
-def _escalate(decoded: Optional[str], base: Severity) -> Severity:
+def _escalate(decoded: str | None, base: Severity) -> Severity:
     """Hidden text that *also* reads like an instruction is the worst case."""
     if decoded and max_phrase_severity(decoded) is not None:
         return Severity.CRITICAL
@@ -105,7 +105,9 @@ def _escalate(decoded: Optional[str], base: Severity) -> Severity:
 class InvisibleCharDetector(Detector):
     id = "unicode.invisible"
     name = "Invisible characters"
-    description = "Zero-width characters, Unicode tag characters and variation-selector smuggling; decodes hidden payloads."
+    description = (
+        "Zero-width characters, Unicode tag characters and variation-selector smuggling; decodes hidden payloads."
+    )
 
     def detect(self, part: Part) -> Iterable[Finding]:
         text = part.raw
@@ -120,7 +122,7 @@ class InvisibleCharDetector(Detector):
         for start, end in _runs(text, is_tag_char):
             run = text[start:end]
             # Legit use: emoji subdivision flags, e.g. England = U+1F3F4 + tags + U+E007F.
-            if start > 0 and text[start - 1] == "\U0001F3F4" and run.endswith(chr(TAG_END)) and len(run) <= 7:
+            if start > 0 and text[start - 1] == "\U0001f3f4" and run.endswith(chr(TAG_END)) and len(run) <= 7:
                 continue
             decoded = decode_tag_chars(run)
             severity = _escalate(decoded, Severity.HIGH)
@@ -146,9 +148,9 @@ class InvisibleCharDetector(Detector):
         ch = text[start]
         prev = text[start - 1] if start > 0 else ""
         nxt = text[end] if end < len(text) else ""
-        if ch == "­":
+        if ch == "\u00ad":
             return prev.isalpha() and nxt.isalpha()
-        if ch in ("‍", "‌"):
+        if ch in ("\u200d", "\u200c"):
             if is_pictographic(prev) or is_pictographic(nxt) or is_variation_selector(prev):
                 return True
             return (prev.isalpha() and ord(prev) > 0x2FF) or (nxt.isalpha() and ord(nxt) > 0x2FF)
@@ -156,9 +158,9 @@ class InvisibleCharDetector(Detector):
 
     def _zero_width(self, part: Part, seg: Segment) -> Iterable[Finding]:
         text = seg.text
-        isolated: List[int] = []
+        isolated: list[int] = []
         for start, end in _runs(text, lambda c: c in ZERO_WIDTH):
-            if start == 0 and text[0] == "﻿" and end == 1:
+            if start == 0 and text[0] == "\ufeff" and end == 1:
                 continue  # byte-order mark at the start of a file
             if self._legit_joiner(text, start, end):
                 continue
@@ -231,11 +233,13 @@ class BidiDetector(Detector):
             is_override = any(c in BIDI_OVERRIDES for c in run)
             # Show what a model reads: the logical text up to the end of the line.
             line_end = text.find("\n", end)
-            logical = text[start:line_end if line_end != -1 else len(text)]
+            logical = text[start : line_end if line_end != -1 else len(text)]
             names = ", ".join(sorted({f"U+{ord(c):04X} {controls[c]}" for c in run}))
             yield Finding(
                 rule_id="unicode.bidi_override" if is_override else "unicode.bidi_control",
-                title="Bidirectional override character" if is_override else "Bidirectional embedding/isolate character",
+                title="Bidirectional override character"
+                if is_override
+                else "Bidirectional embedding/isolate character",
                 severity=Severity.HIGH if is_override else Severity.MEDIUM,
                 explanation=(
                     f"{names}. Bidi controls reorder how text is *displayed* without changing what a model "

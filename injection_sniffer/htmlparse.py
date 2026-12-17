@@ -12,22 +12,52 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Callable
 from html.parser import HTMLParser
-from typing import Callable, Dict, List, Optional, Tuple
 
 from .models import HtmlInfo, HtmlLink, Segment
 
 VOID_TAGS = {
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
-    "meta", "param", "source", "track", "wbr",
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
 }
 RAW_TEXT_TAGS = {"script", "style"}
-TEXT_ATTRIBUTES = {"alt", "title", "aria-label", "aria-description", "placeholder", "value", "content", "summary"}
+TEXT_ATTRIBUTES = {
+    "alt",
+    "title",
+    "aria-label",
+    "aria-description",
+    "placeholder",
+    "value",
+    "content",
+    "summary",
+}
 
 _NAMED_COLOURS = {
-    "white": "#ffffff", "black": "#000000", "red": "#ff0000", "green": "#008000",
-    "blue": "#0000ff", "yellow": "#ffff00", "gray": "#808080", "grey": "#808080",
-    "silver": "#c0c0c0", "whitesmoke": "#f5f5f5", "snow": "#fffafa", "ivory": "#fffff0",
+    "white": "#ffffff",
+    "black": "#000000",
+    "red": "#ff0000",
+    "green": "#008000",
+    "blue": "#0000ff",
+    "yellow": "#ffff00",
+    "gray": "#808080",
+    "grey": "#808080",
+    "silver": "#c0c0c0",
+    "whitesmoke": "#f5f5f5",
+    "snow": "#fffafa",
+    "ivory": "#fffff0",
 }
 _HEX3 = re.compile(r"^#([0-9a-f])([0-9a-f])([0-9a-f])$")
 _RGB = re.compile(r"^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$")
@@ -36,7 +66,7 @@ _ZERO_LENGTH = re.compile(r"^-?0*\.?0+(px|em|rem|pt|%|vh|vw)?$|^0$")
 _DEFAULT_BG = "#ffffff"
 
 
-def normalise_colour(value: str) -> Optional[str]:
+def normalise_colour(value: str) -> str | None:
     """Return a canonical ``#rrggbb`` string, ``transparent`` or ``None``."""
     v = value.strip().lower().replace("!important", "").strip()
     if not v:
@@ -58,9 +88,9 @@ def normalise_colour(value: str) -> Optional[str]:
     return None
 
 
-def parse_style(style: str) -> Dict[str, str]:
+def parse_style(style: str) -> dict[str, str]:
     """Parse an inline ``style`` attribute into a lowercase property dict."""
-    props: Dict[str, str] = {}
+    props: dict[str, str] = {}
     for decl in style.split(";"):
         if ":" not in decl:
             continue
@@ -73,12 +103,12 @@ def _is_zero_length(value: str) -> bool:
     return bool(_ZERO_LENGTH.match(value.strip()))
 
 
-def _px(value: str) -> Optional[float]:
+def _px(value: str) -> float | None:
     m = re.match(r"^(-?\d+(?:\.\d+)?)(px)?$", value.strip())
     return float(m.group(1)) if m else None
 
 
-def hidden_reason(props: Dict[str, str], colour: Optional[str], background: Optional[str]) -> Optional[str]:
+def hidden_reason(props: dict[str, str], colour: str | None, background: str | None) -> str | None:
     """Return a human-readable reason if these CSS properties hide content."""
     if props.get("display") == "none":
         return "display:none"
@@ -119,8 +149,8 @@ class HiddenContentParser(HTMLParser):
     def __init__(
         self,
         escape_data: bool = True,
-        attribute_filter: Optional[Callable[[str], bool]] = None,
-        url_filter: Optional[Callable[[str], bool]] = None,
+        attribute_filter: Callable[[str], bool] | None = None,
+        url_filter: Callable[[str], bool] | None = None,
     ) -> None:
         """
         ``attribute_filter`` / ``url_filter`` are used when sanitising: text
@@ -132,15 +162,15 @@ class HiddenContentParser(HTMLParser):
         self._attribute_filter = attribute_filter
         self._url_filter = url_filter
         # Stack entries: (tag, hidden_reason, colour, background)
-        self._stack: List[Tuple[str, Optional[str], Optional[str], Optional[str]]] = []
-        self._class_rules: Dict[str, Dict[str, str]] = {}
+        self._stack: list[tuple[str, str | None, str | None, str | None]] = []
+        self._class_rules: dict[str, dict[str, str]] = {}
         self._info = HtmlInfo()
-        self._out: List[str] = []
-        self._in_raw: Optional[str] = None
-        self._raw_buffer: List[str] = []
+        self._out: list[str] = []
+        self._in_raw: str | None = None
+        self._raw_buffer: list[str] = []
 
     # -- helpers ---------------------------------------------------------
-    def _current_hidden(self) -> Optional[str]:
+    def _current_hidden(self) -> str | None:
         for entry in reversed(self._stack):
             if entry[1]:
                 return entry[1]
@@ -150,11 +180,11 @@ class HiddenContentParser(HTMLParser):
         """Hidden from sighted readers? (aria-hidden content is still on screen.)"""
         return any(entry[1] and entry[1] != "aria-hidden" for entry in self._stack)
 
-    def _rebuild_tag(self, tag: str, attrs_list: List[Tuple[str, Optional[str]]], raw: str) -> str:
+    def _rebuild_tag(self, tag: str, attrs_list: list[tuple[str, str | None]], raw: str) -> str:
         """Return the start tag, minus attributes rejected by the sanitising filters."""
         if self._attribute_filter is None and self._url_filter is None:
             return raw
-        kept: List[str] = []
+        kept: list[str] = []
         dropped = False
         for name, value in attrs_list:
             lname = name.lower()
@@ -171,19 +201,19 @@ class HiddenContentParser(HTMLParser):
         closing = "/>" if raw.rstrip().endswith("/>") else ">"
         return f"<{tag}" + "".join(" " + a for a in kept) + closing
 
-    def _inherited(self) -> Tuple[Optional[str], Optional[str]]:
+    def _inherited(self) -> tuple[str | None, str | None]:
         colour = background = None
         for _, _, c, b in self._stack:
             colour = c or colour
             background = b or background
         return colour, background
 
-    def _pos(self) -> Tuple[int, int]:
+    def _pos(self) -> tuple[int, int]:
         line, offset = self.getpos()
         return line, offset + 1
 
-    def _element_props(self, tag: str, attrs: Dict[str, Optional[str]]) -> Dict[str, str]:
-        props: Dict[str, str] = dict(self._class_rules.get(f"tag:{tag}", {}))
+    def _element_props(self, tag: str, attrs: dict[str, str | None]) -> dict[str, str]:
+        props: dict[str, str] = dict(self._class_rules.get(f"tag:{tag}", {}))
         for cls in (attrs.get("class") or "").split():
             props.update(self._class_rules.get(cls, {}))
         if attrs.get("id") and f"#{attrs['id']}" in self._class_rules:
@@ -207,13 +237,13 @@ class HiddenContentParser(HTMLParser):
                 self._class_rules.setdefault(key, {}).update(props)
 
     # -- HTMLParser callbacks -------------------------------------------
-    def handle_starttag(self, tag: str, attrs_list: List[Tuple[str, Optional[str]]]) -> None:
+    def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         self._open(tag, attrs_list, self.get_starttag_text() or f"<{tag}>", void=tag in VOID_TAGS)
 
-    def handle_startendtag(self, tag: str, attrs_list: List[Tuple[str, Optional[str]]]) -> None:
+    def handle_startendtag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         self._open(tag, attrs_list, self.get_starttag_text() or f"<{tag}/>", void=True)
 
-    def _open(self, tag: str, attrs_list: List[Tuple[str, Optional[str]]], raw: str, void: bool) -> None:
+    def _open(self, tag: str, attrs_list: list[tuple[str, str | None]], raw: str, void: bool) -> None:
         attrs = {k.lower(): v for k, v in attrs_list}
         line, col = self._pos()
         parent_hidden = self._current_hidden()
@@ -319,8 +349,8 @@ class HiddenContentParser(HTMLParser):
 def parse_html(
     markup: str,
     escape_data: bool = True,
-    attribute_filter: Optional[Callable[[str], bool]] = None,
-    url_filter: Optional[Callable[[str], bool]] = None,
+    attribute_filter: Callable[[str], bool] | None = None,
+    url_filter: Callable[[str], bool] | None = None,
 ) -> HtmlInfo:
     """Parse ``markup`` and return the classified segments and sanitised copy.
 

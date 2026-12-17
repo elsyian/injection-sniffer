@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from ..models import Finding, Part
 from ..rules import find_phrases
@@ -23,7 +23,9 @@ class InstructionPhraseDetector(Detector):
             for match in find_phrases(seg.text):
                 explanation = match.explanation
                 if match.obfuscated:
-                    explanation += " The phrase was obfuscated (leetspeak / spaced letters), which is itself a red flag."
+                    explanation += (
+                        " The phrase was obfuscated (leetspeak / spaced letters), which is itself a red flag."
+                    )
                 yield Finding(
                     rule_id=match.rule_id,
                     title=match.title + (" (obfuscated)" if match.obfuscated else ""),

@@ -10,7 +10,6 @@ from __future__ import annotations
 import email
 import email.policy
 from pathlib import Path
-from typing import Optional
 
 from .detectors.links import templated_params
 from .htmlparse import parse_html
@@ -45,9 +44,9 @@ def strip_invisible(text: str) -> str:
             prev = text[i - 1] if i else ""
             nxt = text[i + 1] if i + 1 < n else ""
             keep = (
-                (i == 0 and ch == "﻿")
-                or (ch == "‍" and (is_pictographic(prev) or is_pictographic(nxt) or is_variation_selector(prev)))
-                or (ch == "­" and prev.isalpha() and nxt.isalpha())
+                (i == 0 and ch == "\ufeff")
+                or (ch == "\u200d" and (is_pictographic(prev) or is_pictographic(nxt) or is_variation_selector(prev)))
+                or (ch == "\u00ad" and prev.isalpha() and nxt.isalpha())
             )
             if keep:
                 out.append(ch)
@@ -89,7 +88,7 @@ def sanitize_email(data: bytes) -> bytes:
     return msg.as_bytes()
 
 
-def sanitize_file(path: Path, out_dir: Path, root: Optional[Path] = None) -> Path:
+def sanitize_file(path: Path, out_dir: Path, root: Path | None = None) -> Path:
     """Write a sanitised copy of ``path`` into ``out_dir`` and return its path.
 
     If ``root`` is given the file's path relative to it is preserved, so
