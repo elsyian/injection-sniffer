@@ -3,7 +3,7 @@
 **Sniff out indirect prompt injection before it reaches your LLM.**
 
 [![CI](https://github.com/elsyian/injection-sniffer/actions/workflows/ci.yml/badge.svg)](https://github.com/elsyian/injection-sniffer/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-lightgrey)
 
@@ -69,7 +69,7 @@ window. Feedback and bypasses are very welcome — every bypass is a new test ca
   output), `--json`, and `--sanitize OUT_DIR` to write cleaned copies.
 - **Python API** — `scan_text()` / `scan_file()` for use as a guard in a RAG
   ingestion pipeline.
-- Standard library only. Python 3.9+.
+- Standard library only. Python 3.10+.
 
 ## Quick start
 
