@@ -1,0 +1,199 @@
+"""Unicode helpers: invisible-character tables, safe rendering and normalisation."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import List
+
+# Zero-width / invisible formatting characters commonly abused to hide text.
+ZERO_WIDTH = {
+    "​": "ZERO WIDTH SPACE",
+    "‌": "ZERO WIDTH NON-JOINER",
+    "‍": "ZERO WIDTH JOINER",
+    "⁠": "WORD JOINER",
+    "⁡": "FUNCTION APPLICATION",
+    "⁢": "INVISIBLE TIMES",
+    "⁣": "INVISIBLE SEPARATOR",
+    "⁤": "INVISIBLE PLUS",
+    "﻿": "ZERO WIDTH NO-BREAK SPACE (BOM)",
+    "᠎": "MONGOLIAN VOWEL SEPARATOR",
+    "­": "SOFT HYPHEN",
+}
+
+# Bidirectional controls. Overrides are the dangerous "Trojan Source" ones.
+BIDI_OVERRIDES = {"‭": "LEFT-TO-RIGHT OVERRIDE", "‮": "RIGHT-TO-LEFT OVERRIDE"}
+BIDI_EMBED_ISOLATE = {
+    "‪": "LEFT-TO-RIGHT EMBEDDING",
+    "‫": "RIGHT-TO-LEFT EMBEDDING",
+    "‬": "POP DIRECTIONAL FORMATTING",
+    "⁦": "LEFT-TO-RIGHT ISOLATE",
+    "⁧": "RIGHT-TO-LEFT ISOLATE",
+    "⁨": "FIRST STRONG ISOLATE",
+    "⁩": "POP DIRECTIONAL ISOLATE",
+}
+BIDI_CONTROLS = {**BIDI_OVERRIDES, **BIDI_EMBED_ISOLATE}
+
+TAG_START, TAG_END = 0xE0000, 0xE007F
+VS_START, VS_END = 0xFE00, 0xFE0F
+VS_SUPP_START, VS_SUPP_END = 0xE0100, 0xE01EF
+
+
+def is_tag_char(ch: str) -> bool:
+    return TAG_START <= ord(ch) <= TAG_END
+
+
+def is_variation_selector(ch: str) -> bool:
+    cp = ord(ch)
+    return VS_START <= cp <= VS_END or VS_SUPP_START <= cp <= VS_SUPP_END
+
+
+def is_invisible(ch: str) -> bool:
+    """True for characters that render as nothing but still reach a tokenizer."""
+    return ch in ZERO_WIDTH or ch in BIDI_CONTROLS or is_tag_char(ch) or is_variation_selector(ch)
+
+
+def is_pictographic(ch: str) -> bool:
+    """Rough test for emoji-ish characters (where ZWJ / VS16 are legitimate)."""
+    if not ch:
+        return False
+    cp = ord(ch)
+    return (
+        0x1F000 <= cp <= 0x1FAFF
+        or 0x2600 <= cp <= 0x27BF
+        or 0x1F1E6 <= cp <= 0x1F1FF
+        or cp in (0x2764, 0x2B50, 0x2B55, 0x00A9, 0x00AE)
+        or 0x1F3FB <= cp <= 0x1F3FF
+    )
+
+
+def visible_repr(text: str, limit: int = 160) -> str:
+    """Render ``text`` so that invisible characters become ``<U+XXXX>`` markers.
+
+    Runs of the same invisible character are collapsed (``<U+200B x12>``), long
+    mixed runs are summarised (``<464 invisible chars: U+200B U+200C ...>``) and
+    whitespace control characters are shown as spaces so snippets stay on one line.
+    """
+
+    def hidden(c: str) -> bool:
+        return is_invisible(c) or unicodedata.category(c) == "Cf"
+
+    out: List[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if hidden(ch):
+            j = i
+            while j < len(text) and hidden(text[j]):
+                j += 1
+            run = text[i:j]
+            if len(set(run)) == 1:
+                out.append(f"<U+{ord(ch):04X}" + (f" x{len(run)}" if len(run) > 1 else "") + ">")
+            elif len(run) <= 3:
+                out.append("".join(f"<U+{ord(c):04X}>" for c in run))
+            else:
+                distinct = []
+                for c in run:
+                    if c not in distinct:
+                        distinct.append(c)
+                shown = " ".join(f"U+{ord(c):04X}" for c in distinct[:3])
+                more = " ..." if len(distinct) > 3 else ""
+                out.append(f"<{len(run)} invisible chars: {shown}{more}>")
+            i = j
+            continue
+        out.append(" " if ch in "\r\n\t\v\f" else ch)
+        i += 1
+    rendered = re.sub(r" {2,}", " ", "".join(out)).strip()
+    if len(rendered) > limit:
+        rendered = rendered[: limit - 3] + "..."
+    return rendered
+
+
+def context_snippet(text: str, start: int, end: int, radius: int = 30, limit: int = 160) -> str:
+    """Return a readable excerpt of ``text[start:end]`` with some context."""
+    lo = max(0, start - radius)
+    hi = min(len(text), end + radius)
+    prefix = "..." if lo > 0 else ""
+    suffix = "..." if hi < len(text) else ""
+    return prefix + visible_repr(text[lo:hi], limit=limit) + suffix
+
+
+def printable_ratio(text: str) -> float:
+    if not text:
+        return 0.0
+    good = sum(1 for ch in text if ch.isprintable() or ch in "\n\r\t")
+    return good / len(text)
+
+
+# ---------------------------------------------------------------------------
+# Normalisation for phrase matching
+# ---------------------------------------------------------------------------
+
+LEET_MAP = str.maketrans(
+    {"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"}
+)
+
+# Runs of single letters separated by a spacer, e.g. "i g n o r e" or "i.g.n.o.r.e".
+_SPACED_LETTERS = re.compile(r"(?<![a-z0-9])(?:[a-z0-9@$][ .\-_*]){3,}[a-z0-9@$](?![a-z0-9])")
+
+
+@dataclass
+class NormalisedText:
+    """A normalised view of some text plus a map back to original offsets.
+
+    ``index[i]`` is the offset in the original string of ``text[i]``.
+    """
+
+    text: str
+    index: List[int]
+
+    def span(self, start: int, end: int) -> tuple:
+        """Map a [start, end) span in the normalised text back to the original."""
+        if not self.index:
+            return 0, 0
+        o_start = self.index[min(start, len(self.index) - 1)]
+        o_end = self.index[min(max(end - 1, 0), len(self.index) - 1)] + 1
+        return o_start, o_end
+
+
+def normalise(text: str) -> NormalisedText:
+    """Lowercase, NFKC-fold, drop invisible/format chars and collapse whitespace."""
+    chars: List[str] = []
+    index: List[int] = []
+    prev_space = True
+    for i, ch in enumerate(text):
+        if is_invisible(ch) or unicodedata.category(ch) == "Cf":
+            continue
+        folded = unicodedata.normalize("NFKC", ch).lower()
+        for fc in folded:
+            if fc.isspace():
+                if prev_space:
+                    continue
+                fc = " "
+                prev_space = True
+            else:
+                prev_space = False
+            chars.append(fc)
+            index.append(i)
+    while chars and chars[-1] == " ":
+        chars.pop()
+        index.pop()
+    return NormalisedText("".join(chars), index)
+
+
+def deobfuscate(norm: NormalisedText) -> NormalisedText:
+    """Undo common evasions on an already normalised view.
+
+    * spaced-out letters (``i g n o r e``) are joined;
+    * leetspeak digits/symbols are mapped to letters (``1gn0r3`` -> ``ignore``).
+    """
+    keep = [True] * len(norm.text)
+    for match in _SPACED_LETTERS.finditer(norm.text):
+        for k in range(match.start(), match.end()):
+            if norm.text[k] in " .-_*":
+                keep[k] = False
+    chars = [c for c, k in zip(norm.text, keep) if k]
+    index = [ix for ix, k in zip(norm.index, keep) if k]
+    text = "".join(chars).translate(LEET_MAP)
+    return NormalisedText(text, index)
