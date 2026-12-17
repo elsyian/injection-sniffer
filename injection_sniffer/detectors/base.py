@@ -3,7 +3,8 @@
 A detector is a small class with an ``id``, a human ``name`` and a
 ``detect(part)`` method that yields :class:`~injection_sniffer.models.Finding`
 objects. Adding a new check means writing one class and registering it in
-:data:`injection_sniffer.detectors.DEFAULT_DETECTORS`.
+:func:`injection_sniffer.detectors.default_detectors` (or passing it to
+``scan_text`` / ``scan_file`` via ``detectors=``).
 """
 
 from __future__ import annotations
