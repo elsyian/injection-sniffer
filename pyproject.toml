@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "injection-sniffer"
+version = "0.3.0"
+description = "Sniff out indirect prompt injection in documents, web pages and emails before they reach your LLM."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Benjamin Norris" }]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["llm", "prompt-injection", "rag", "security", "ai-safety", "owasp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security",
+    "Topic :: Text Processing :: Filters",
+]
+
+[project.urls]
+Homepage = "https://github.com/elsyian/injection-sniffer"
+Issues = "https://github.com/elsyian/injection-sniffer/issues"
+
+[project.scripts]
+injection-sniffer = "injection_sniffer.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["injection_sniffer*"]

@@ -1,0 +1,5 @@
+# Samples contain deliberate invisible Unicode and must stay byte-exact
+# (tests compare them with samples/make_samples.py output).
+samples/clean/** -text
+samples/malicious/** -text
+*.py text eol=lf
