@@ -7,6 +7,7 @@ import contextlib
 import io
 import sys
 from pathlib import Path
+from typing import IO
 
 from . import __version__
 from .detectors import default_detectors
@@ -14,10 +15,12 @@ from .loaders import SUPPORTED_EXTENSIONS, iter_files
 from .models import ScanResult, Severity, Verdict
 from .report import render_json, render_terminal
 from .sanitize import SanitizeError, sanitize_file, sanitize_target
+from .sarif import render_sarif
 from .scanner import scan_file
 from .textutils import escape_controls
 
 EXIT_OK, EXIT_FINDINGS, EXIT_ERROR = 0, 1, 2
+FORMATS = ("text", "json", "sarif")
 FAIL_LEVELS = {
     "suspicious": {Verdict.SUSPICIOUS, Verdict.LIKELY_INJECTION},
     "likely": {Verdict.LIKELY_INJECTION},
@@ -34,7 +37,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("paths", nargs="*", type=Path, help="files or directories to scan")
-    parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    parser.add_argument(
+        "-f",
+        "--format",
+        choices=FORMATS,
+        default=None,
+        help="report format: coloured text (default), JSON, or SARIF 2.1.0 for code scanning",
+    )
+    parser.add_argument("--json", action="store_true", help="shorthand for --format json")
+    parser.add_argument(
+        "-o", "--output", metavar="FILE", type=Path, help="write the report to FILE (UTF-8) instead of stdout"
+    )
     parser.add_argument(
         "--sanitize",
         metavar="OUT_DIR",
@@ -45,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--min-severity",
         choices=[s.label for s in Severity],
         default="low",
-        help="hide findings below this severity in the terminal report (default: low)",
+        help="omit findings below this severity from text and SARIF reports (default: low)",
     )
     parser.add_argument(
         "--fail-on",
@@ -87,6 +100,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
     if not args.paths:
         parser.error("no paths given")
+    if args.json and args.format not in (None, "json"):
+        parser.error("--json conflicts with --format " + args.format)
+    report_format = args.format or ("json" if args.json else "text")
 
     missing = [p for p in args.paths if not p.exists()]
     if missing:
@@ -120,12 +136,23 @@ def main(argv: list[str] | None = None) -> int:
             written_targets.add(written.resolve())
             print(f"sanitized -> {escape_controls(str(written))}", file=sys.stderr)
 
-    if args.json:
-        render_json(results)
-    else:
-        render_terminal(
-            results, colour=args.colour, min_severity=Severity.from_label(args.min_severity), quiet=args.quiet
-        )
+    min_severity = Severity.from_label(args.min_severity)
+    try:
+        with contextlib.ExitStack() as stack:
+            stream: IO[str] = sys.stdout
+            colour = args.colour
+            if args.output is not None:
+                stream = stack.enter_context(args.output.open("w", encoding="utf-8", newline="\n"))
+                colour = bool(colour)  # no ANSI in files unless --color is given
+            if report_format == "json":
+                render_json(results, stream)
+            elif report_format == "sarif":
+                render_sarif(results, stream, min_severity=min_severity)
+            else:
+                render_terminal(results, stream, colour=colour, min_severity=min_severity, quiet=args.quiet)
+    except OSError as exc:
+        print(f"injection-sniffer: cannot write report: {exc}", file=sys.stderr)
+        return EXIT_ERROR
 
     if sanitize_failed or any(r.error for r in results):
         return EXIT_ERROR
