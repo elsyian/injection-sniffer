@@ -16,3 +16,7 @@ htmlcov/
 # sanitised output from local demos
 /clean/
 /sanitized/
+.ruff_cache/
+.coverage.*
+coverage.xml
+*.sarif

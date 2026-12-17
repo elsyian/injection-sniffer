@@ -10,7 +10,7 @@ Public API::
         print(finding.severity.label, finding.title, finding.location)
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .models import Finding, Location, ScanResult, Severity, Verdict
 from .sanitize import sanitize_text, strip_invisible

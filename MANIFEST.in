@@ -1,0 +1,7 @@
+# Ship what the test-suite and docs need in the sdist (samples are byte-exact fixtures).
+graft samples
+graft examples
+graft docs
+graft tests
+include CHANGELOG.md SECURITY.md
+global-exclude __pycache__ *.py[cod]
