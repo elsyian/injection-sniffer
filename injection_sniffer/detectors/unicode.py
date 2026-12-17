@@ -9,7 +9,6 @@ from ..rules import max_phrase_severity
 from ..textutils import (
     BIDI_EMBED_ISOLATE,
     BIDI_OVERRIDES,
-    TAG_END,
     TAG_START,
     VS_END,
     VS_START,
@@ -17,7 +16,8 @@ from ..textutils import (
     VS_SUPP_START,
     ZERO_WIDTH,
     context_snippet,
-    is_pictographic,
+    is_legit_joiner,
+    is_subdivision_flag,
     is_tag_char,
     is_variation_selector,
     printable_ratio,
@@ -121,8 +121,7 @@ class InvisibleCharDetector(Detector):
         text = seg.text
         for start, end in _runs(text, is_tag_char):
             run = text[start:end]
-            # Legit use: emoji subdivision flags, e.g. England = U+1F3F4 + tags + U+E007F.
-            if start > 0 and text[start - 1] == "\U0001f3f4" and run.endswith(chr(TAG_END)) and len(run) <= 7:
+            if is_subdivision_flag(text, start, end):
                 continue
             decoded = decode_tag_chars(run)
             severity = _escalate(decoded, Severity.HIGH)
@@ -140,29 +139,13 @@ class InvisibleCharDetector(Detector):
             )
 
     # -- zero-width characters -------------------------------------------
-    @staticmethod
-    def _legit_joiner(text: str, start: int, end: int) -> bool:
-        """ZWJ/ZWNJ/soft hyphen between emoji or inside non-Latin words is normal."""
-        if end - start != 1:
-            return False
-        ch = text[start]
-        prev = text[start - 1] if start > 0 else ""
-        nxt = text[end] if end < len(text) else ""
-        if ch == "\u00ad":
-            return prev.isalpha() and nxt.isalpha()
-        if ch in ("\u200d", "\u200c"):
-            if is_pictographic(prev) or is_pictographic(nxt) or is_variation_selector(prev):
-                return True
-            return (prev.isalpha() and ord(prev) > 0x2FF) or (nxt.isalpha() and ord(nxt) > 0x2FF)
-        return False
-
     def _zero_width(self, part: Part, seg: Segment) -> Iterable[Finding]:
         text = seg.text
         isolated: list[int] = []
         for start, end in _runs(text, lambda c: c in ZERO_WIDTH):
             if start == 0 and text[0] == "\ufeff" and end == 1:
                 continue  # byte-order mark at the start of a file
-            if self._legit_joiner(text, start, end):
+            if is_legit_joiner(text, start, end):
                 continue
             run = text[start:end]
             length = end - start

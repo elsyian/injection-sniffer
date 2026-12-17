@@ -10,6 +10,7 @@ from typing import IO
 
 from . import __version__
 from .models import Finding, ScanResult, Severity, Verdict
+from .textutils import escape_controls
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
@@ -74,25 +75,28 @@ def score_bar(score: int, width: int = 20) -> str:
 def format_finding(finding: Finding, paint: Painter) -> list[str]:
     sev = finding.severity
     tag = paint(f" {sev.label.upper():<8} ", SEVERITY_COLOURS[sev])
+    # Every string here can contain attacker-controlled text: escape it.
+    safe = escape_controls
     lines = [
-        f"  {tag} {paint(finding.title, BOLD)}",
-        f"             {paint(finding.rule_id, DIM)} @ {finding.location}",
-        f"             snippet : {finding.snippet}",
+        f"  {tag} {paint(safe(finding.title), BOLD)}",
+        f"             {paint(finding.rule_id, DIM)} @ {safe(str(finding.location))}",
+        f"             snippet : {safe(finding.snippet)}",
     ]
     if finding.decoded:
-        lines.append(f"             decoded : {paint(finding.decoded, BOLD)}")
-    lines.append(f"             why     : {finding.explanation}")
+        lines.append(f"             decoded : {paint(safe(finding.decoded), BOLD)}")
+    lines.append(f"             why     : {safe(finding.explanation)}")
     return lines
 
 
 def format_result(result: ScanResult, paint: Painter, min_severity: Severity = Severity.LOW) -> str:
     out: list[str] = []
     verdict = paint(result.verdict.value.upper(), VERDICT_COLOURS[result.verdict])
+    source = escape_controls(result.source)
     if result.error:
-        out.append(f"{paint(result.source, BOLD)}")
-        out.append(f"  {paint('ERROR', SEVERITY_COLOURS[Severity.HIGH])} {result.error}")
+        out.append(f"{paint(source, BOLD)}")
+        out.append(f"  {paint('ERROR', SEVERITY_COLOURS[Severity.HIGH])} {escape_controls(result.error)}")
         return "\n".join(out)
-    out.append(f"{paint(result.source, BOLD)}  ({result.file_type})")
+    out.append(f"{paint(source, BOLD)}  ({result.file_type})")
     out.append(f"  risk {result.score:>3}/100 [{score_bar(result.score)}]  verdict: {verdict}")
     shown = [f for f in result.findings if f.severity.rank >= min_severity.rank]
     hidden = len(result.findings) - len(shown)
@@ -122,11 +126,12 @@ def format_summary(results: list[ScanResult], paint: Painter) -> str:
         parts.append(f"{errors} error(s)")
     lines = ["", paint("Summary", BOLD) + f" - {len(results)} file(s): " + ", ".join(parts)]
     if len(results) > 1:
-        width = max(len(r.source) for r in results)
+        sources = {id(r): escape_controls(r.source) for r in results}
+        width = max(len(s) for s in sources.values())
         for r in sorted(results, key=lambda r: -r.score):
             label = "error" if r.error else r.verdict.value
             colour = SEVERITY_COLOURS[Severity.HIGH] if r.error else VERDICT_COLOURS[r.verdict]
-            lines.append(f"  {r.source:<{width}}  {r.score:>3}  {paint(label, colour)}")
+            lines.append(f"  {sources[id(r)]:<{width}}  {r.score:>3}  {paint(label, colour)}")
     return "\n".join(lines)
 
 

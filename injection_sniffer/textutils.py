@@ -19,6 +19,9 @@ ZERO_WIDTH = {
     "\ufeff": "ZERO WIDTH NO-BREAK SPACE (BOM)",
     "\u180e": "MONGOLIAN VOWEL SEPARATOR",
     "\u00ad": "SOFT HYPHEN",
+    # Not format characters, but render as blank space and are used as invisible "letters".
+    "\u3164": "HANGUL FILLER",
+    "\uffa0": "HALFWIDTH HANGUL FILLER",
 }
 
 # Bidirectional controls. Overrides are the dangerous "Trojan Source" ones.
@@ -67,16 +70,61 @@ def is_pictographic(ch: str) -> bool:
     )
 
 
+def is_legit_joiner(text: str, start: int, end: int) -> bool:
+    """True if the single zero-width char at ``text[start:end]`` is ordinary typography.
+
+    ZWJ / ZWNJ inside emoji sequences or next to non-Latin letters (Persian,
+    Indic scripts, ...) and soft hyphens inside words are normal and must be
+    neither reported nor stripped.
+    """
+    if end - start != 1:
+        return False
+    ch = text[start]
+    prev = text[start - 1] if start > 0 else ""
+    nxt = text[end] if end < len(text) else ""
+    if ch == "\u00ad":
+        return prev.isalpha() and nxt.isalpha()
+    if ch in ("\u200d", "\u200c"):
+        if is_pictographic(prev) or is_pictographic(nxt) or is_variation_selector(prev):
+            return True
+        return (prev.isalpha() and ord(prev) > 0x2FF) or (nxt.isalpha() and ord(nxt) > 0x2FF)
+    return False
+
+
+def is_subdivision_flag(text: str, start: int, end: int) -> bool:
+    """True if the tag run ``text[start:end]`` completes a flag such as England's.
+
+    Subdivision flags are U+1F3F4 WAVING BLACK FLAG + up to six tag letters +
+    U+E007F CANCEL TAG; they are the one mainstream use of the tag block.
+    """
+    run = text[start:end]
+    return start > 0 and text[start - 1] == "\U0001f3f4" and run.endswith(chr(TAG_END)) and len(run) <= 7
+
+
+def escape_controls(text: str) -> str:
+    """Replace terminal control characters (C0/C1, DEL) and bidi controls with ``<U+XXXX>``.
+
+    Anything derived from a scanned document must pass through this before it
+    is written to a terminal, otherwise a document can inject ANSI escape
+    sequences (rewrite the screen, set the window title, hide findings).
+    """
+    return "".join(f"<U+{ord(c):04X}>" if unicodedata.category(c) == "Cc" or c in BIDI_CONTROLS else c for c in text)
+
+
 def visible_repr(text: str, limit: int = 160) -> str:
     """Render ``text`` so that invisible characters become ``<U+XXXX>`` markers.
 
     Runs of the same invisible character are collapsed (``<U+200B x12>``), long
     mixed runs are summarised (``<464 invisible chars: U+200B U+200C ...>``) and
     whitespace control characters are shown as spaces so snippets stay on one line.
+    Other control characters (ESC, BEL, ...) are rendered as markers too, so a
+    snippet can never carry a live terminal escape sequence.
     """
 
     def hidden(c: str) -> bool:
-        return is_invisible(c) or unicodedata.category(c) == "Cf"
+        if c in "\r\n\t\v\f":
+            return False
+        return is_invisible(c) or unicodedata.category(c) in ("Cf", "Cc")
 
     out: list[str] = []
     i = 0

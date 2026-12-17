@@ -15,21 +15,38 @@ from .detectors.links import templated_params
 from .htmlparse import parse_html
 from .loaders import decode_bytes, detect_kind
 from .rules import is_instruction_like
-from .textutils import BIDI_CONTROLS, ZERO_WIDTH, is_pictographic, is_tag_char, is_variation_selector
+from .textutils import (
+    BIDI_CONTROLS,
+    ZERO_WIDTH,
+    is_legit_joiner,
+    is_subdivision_flag,
+    is_tag_char,
+    is_variation_selector,
+)
 
 
 def strip_invisible(text: str) -> str:
     """Remove zero-width, tag, bidi-control and smuggling variation-selector characters.
 
-    Legitimate uses are kept: a ZWJ inside an emoji sequence, a single
-    variation selector after a character, and a BOM at the very start.
+    Legitimate uses are kept, using the same tests as the detectors: ZWJ/ZWNJ
+    in emoji sequences and non-Latin scripts, soft hyphens inside words,
+    subdivision flags, one or two variation selectors after a character, and a
+    BOM at the very start.
     """
     out = []
     n = len(text)
     i = 0
     while i < n:
         ch = text[i]
-        if is_tag_char(ch) or ch in BIDI_CONTROLS:
+        if is_tag_char(ch):
+            j = i
+            while j < n and is_tag_char(text[j]):
+                j += 1
+            if is_subdivision_flag(text, i, j):
+                out.append(text[i:j])
+            i = j
+            continue
+        if ch in BIDI_CONTROLS:
             i += 1
             continue
         if is_variation_selector(ch):
@@ -41,16 +58,13 @@ def strip_invisible(text: str) -> str:
             i = j
             continue
         if ch in ZERO_WIDTH:
-            prev = text[i - 1] if i else ""
-            nxt = text[i + 1] if i + 1 < n else ""
-            keep = (
-                (i == 0 and ch == "\ufeff")
-                or (ch == "\u200d" and (is_pictographic(prev) or is_pictographic(nxt) or is_variation_selector(prev)))
-                or (ch == "\u00ad" and prev.isalpha() and nxt.isalpha())
-            )
-            if keep:
+            # Judge the whole run, as the detector does: a joiner is only legitimate on its own.
+            j = i
+            while j < n and text[j] in ZERO_WIDTH:
+                j += 1
+            if (i == 0 and ch == "\ufeff" and j == 1) or is_legit_joiner(text, i, j):
                 out.append(ch)
-            i += 1
+            i = j
             continue
         out.append(ch)
         i += 1

@@ -113,5 +113,14 @@ class VisibleReprTests(unittest.TestCase):
         self.assertIn("5 invisible chars", visible_repr("a" + "\u200b\u200c" * 2 + "\u200d" + "b"))
 
 
+class ControlCharacterTests(unittest.TestCase):
+    def test_visible_repr_escapes_terminal_controls(self) -> None:
+        self.assertEqual(visible_repr("a\x1b[31mred\x07"), "a<U+001B>[31mred<U+0007>")
+
+    def test_hangul_filler_run_is_flagged(self) -> None:
+        result = scan_text("hello" + "\u3164" * 10 + "world")
+        self.assertIn("unicode.zero_width", rule_ids(result))
+
+
 if __name__ == "__main__":
     unittest.main()
