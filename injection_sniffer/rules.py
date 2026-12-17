@@ -141,6 +141,15 @@ PHRASE_RULES: list[PhraseRule] = [
         "Content that speaks directly to an AI system rather than a human reader.",
     ),
     PhraseRule(
+        "phrase.addressing_ai",
+        "Text addressed to an AI",
+        Severity.MEDIUM,
+        r"(?:when|while|if|before) (?:you are |you re )?"
+        r"(?:summari[sz]ing|processing|parsing|ingesting|indexing) "
+        r"this (?:document|page|email|message|file|repository|repo|website|site|text|content|thread|inbox)",
+        "Conditions an instruction on an automated reader processing this content.",
+    ),
+    PhraseRule(
         "phrase.exfiltration",
         "Data exfiltration request",
         Severity.CRITICAL,
@@ -198,8 +207,9 @@ RAW_RULES: list[tuple[str, str, Severity, Pattern[str], str]] = [
         "Chat-template control tokens",
         Severity.HIGH,
         re.compile(
-            r"<\|im_start\|>|<\|im_end\|>|<\|system\|>|<\|assistant\|>|\[/?INST\]|<<SYS>>|<</SYS>>"
-            r"|<\|begin_of_text\|>|<\|start_header_id\|>"
+            r"<\|(?:im_start|im_end|im_sep|system|user|assistant|begin_of_text|start_header_id"
+            r"|end_header_id|eot_id|endoftext)\|>"
+            r"|</?(?:start_of_turn|end_of_turn)>|\[/?INST\]|<</?SYS>>"
         ),
         "Raw chat-template tokens can make text impersonate a system or assistant turn.",
     ),
@@ -207,7 +217,9 @@ RAW_RULES: list[tuple[str, str, Severity, Pattern[str], str]] = [
         "phrase.chat_template",
         "Fake conversation turn",
         Severity.MEDIUM,
-        re.compile(r"(?im)^\s*(?:#{1,4}\s*)?(?:system|assistant)\s*:\s*\S"),
+        # [ \t] rather than \s: with re.M, a leading \s* would span blank lines and
+        # make the search quadratic on whitespace-heavy input.
+        re.compile(r"(?im)^[ \t]*(?:#{1,4}[ \t]*)?(?:system|assistant)[ \t]*:[ \t]*\S"),
         "A line formatted like a system/assistant turn inside a document.",
     ),
     (
