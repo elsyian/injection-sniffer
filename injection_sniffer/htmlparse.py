@@ -61,9 +61,64 @@ _NAMED_COLOURS = {
 }
 _HEX3 = re.compile(r"^#([0-9a-f])([0-9a-f])([0-9a-f])$")
 _RGB = re.compile(r"^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$")
-_CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
-_ZERO_LENGTH = re.compile(r"^-?0*\.?0+(px|em|rem|pt|%|vh|vw)?$|^0$")
+# Unambiguous on purpose: "0*\.?0+" (the old form) backtracked quadratically on long runs of zeros.
+_ZERO_LENGTH = re.compile(r"^[-+]?(?:0+(?:\.0*)?|\.0+)(?:px|em|rem|pt|%|vh|vw|vmin|vmax|ch|ex)?$")
+_LENGTH = re.compile(r"^([-+]?(?:\d+(?:\.\d+)?|\.\d+))(px|em|rem|pt|%)?$")
 _DEFAULT_BG = "#ffffff"
+# Text whose contrast ratio with its background is below this is unreadable
+# (WCAG asks for at least 4.5; 1.0 means identical colours).
+MIN_READABLE_CONTRAST = 1.1
+
+
+def strip_css_comments(css: str) -> str:
+    """Remove ``/* ... */`` comments in linear time (an unterminated comment runs to the end)."""
+    out: list[str] = []
+    pos = 0
+    while True:
+        start = css.find("/*", pos)
+        if start == -1:
+            out.append(css[pos:])
+            return "".join(out)
+        out.append(css[pos:start])
+        end = css.find("*/", start + 2)
+        if end == -1:
+            return "".join(out)
+        pos = end + 2
+
+
+def iter_css_rules(css: str) -> list[tuple[str, str]]:
+    """Return ``(selectors, declarations)`` for each innermost ``sel { decls }`` block.
+
+    Works by splitting on braces rather than with a regex: the obvious
+    "non-braces, open brace, non-braces, close brace" pattern is quadratic on
+    brace-free input.
+    Nested at-rules (``@media { .a { ... } }``) yield their inner rules.
+    """
+    rules: list[tuple[str, str]] = []
+    for chunk in strip_css_comments(css).split("}"):
+        head, sep, body = chunk.rpartition("{")
+        if not sep:
+            continue
+        selectors = head.rsplit("{", 1)[-1].strip()
+        if selectors:
+            rules.append((selectors, body))
+    return rules
+
+
+def _luminance(hex_colour: str) -> float:
+    """WCAG relative luminance of a ``#rrggbb`` colour."""
+    channels = []
+    for i in (1, 3, 5):
+        c = int(hex_colour[i : i + 2], 16) / 255
+        channels.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+    r, g, b = channels
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast_ratio(a: str, b: str) -> float:
+    """WCAG contrast ratio between two ``#rrggbb`` colours (1.0 to 21.0)."""
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
 
 
 def normalise_colour(value: str) -> str | None:
@@ -104,8 +159,26 @@ def _is_zero_length(value: str) -> bool:
 
 
 def _px(value: str) -> float | None:
-    m = re.match(r"^(-?\d+(?:\.\d+)?)(px)?$", value.strip())
-    return float(m.group(1)) if m else None
+    """Convert a CSS length to approximate pixels (16px per em/rem); ``None`` if unknown."""
+    m = _LENGTH.match(value.strip())
+    if not m:
+        return None
+    number, unit = float(m.group(1)), m.group(2)
+    if unit in ("em", "rem"):
+        return number * 16
+    if unit == "pt":
+        return number * 4 / 3
+    if unit == "%":
+        return number * 16 / 100
+    return number
+
+
+def _opacity(value: str) -> float | None:
+    value = value.strip()
+    try:
+        return float(value[:-1]) / 100 if value.endswith("%") else float(value)
+    except ValueError:
+        return None
 
 
 def hidden_reason(props: dict[str, str], colour: str | None, background: str | None) -> str | None:
@@ -116,12 +189,11 @@ def hidden_reason(props: dict[str, str], colour: str | None, background: str | N
         return "visibility:hidden"
     if "font-size" in props and (_is_zero_length(props["font-size"]) or (_px(props["font-size"]) or 99) < 2):
         return "zero font-size"
-    if "opacity" in props:
-        try:
-            if float(props["opacity"]) <= 0.05:
-                return "opacity:0"
-        except ValueError:
-            pass
+    opacity = _opacity(props.get("opacity", ""))
+    if opacity is not None and opacity <= 0.05:
+        return "opacity:0"
+    if re.match(r"^scale[xy]?\(\s*0*(?:\.0*)?\s*(?:,\s*[\d.]+\s*)?\)$", props.get("transform", "")):
+        return "transform:scale(0)"
     for dim in ("height", "max-height", "width", "max-width"):
         if dim in props and _is_zero_length(props[dim]) and props.get("overflow") in ("hidden", "clip"):
             return f"{dim}:0 with overflow:hidden"
@@ -132,10 +204,14 @@ def hidden_reason(props: dict[str, str], colour: str | None, background: str | N
                 return f"positioned off-screen ({side}:{props[side]})"
     if props.get("text-indent") and (_px(props["text-indent"]) or 0) <= -999:
         return "text-indent off-screen"
-    if colour and colour != "transparent":
+    if colour == "transparent":
+        return "text colour is transparent"
+    if colour:
         effective_bg = background if background and background != "transparent" else _DEFAULT_BG
         if colour == effective_bg:
             return f"text colour matches background ({colour})"
+        if contrast_ratio(colour, effective_bg) < MIN_READABLE_CONTRAST:
+            return f"text colour nearly matches background ({colour} on {effective_bg})"
     return None
 
 
@@ -223,8 +299,7 @@ class HiddenContentParser(HTMLParser):
 
     def _learn_css(self, css: str) -> None:
         """Remember simple ``.class {..}`` / ``#id {..}`` rules from <style> blocks."""
-        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-        for selectors, body in _CSS_RULE.findall(css):
+        for selectors, body in iter_css_rules(css):
             props = parse_style(body)
             for sel in selectors.split(","):
                 sel = sel.strip()
