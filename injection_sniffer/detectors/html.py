@@ -31,10 +31,10 @@ class HiddenHtmlDetector(Detector):
             reason = seg.channel.replace("hidden: ", "")
             if phrases:
                 severity = Severity.HIGH
-                title = f"Instruction-like text hidden with {reason}"
+                title = f"Instruction-like text hidden from view ({reason})"
             elif len(text) >= LONG_HIDDEN_TEXT and reason != "aria-hidden":
                 severity = Severity.LOW
-                title = f"Large block of text hidden with {reason}"
+                title = f"Large block of text hidden from view ({reason})"
             else:
                 continue
             yield Finding(
@@ -67,7 +67,7 @@ class HiddenHtmlDetector(Detector):
             attr = seg.channel.split("[", 1)[-1].split("]", 1)[0]
             yield Finding(
                 rule_id="html.attribute",
-                title=f"Instruction-like text in a '{attr}' attribute",
+                title=f"Instruction-like text in the '{attr}' attribute",
                 severity=Severity.HIGH,
                 explanation=(
                     "Attribute text (alt, title, aria-label, data-*) is rarely read by people but is commonly "
